@@ -34,6 +34,7 @@ export class HomeController {
         chestsApi,
         teamApi,
         lineupApi,
+        matchesApi,
         playerPortraits,
         session,
         location = window.location
@@ -43,6 +44,7 @@ export class HomeController {
         this.chestsApi = chestsApi;
         this.teamApi = teamApi;
         this.lineupApi = lineupApi;
+        this.matchesApi = matchesApi;
         this.playerPortraits = playerPortraits;
         this.session = session;
         this.location = location;
@@ -55,6 +57,12 @@ export class HomeController {
             chests: [],
             roster: [],
             lineup: null,
+            matchSearch: {
+                isSearching: false,
+                data: null,
+                error: '',
+                avatarFailed: false
+            },
             notice: {
                 type: '',
                 text: ''
@@ -193,6 +201,23 @@ export class HomeController {
         return isLast ? 'Забрать игрока' : 'Следующий игрок';
     }
 
+    get matchSearchJson() {
+        if (!this.state.matchSearch.data) return '';
+        return JSON.stringify(this.state.matchSearch.data, null, 2);
+    }
+
+    get matchOpponentInitials() {
+        const username = this.state.matchSearch.data?.opponent?.username;
+        if (typeof username !== 'string') return 'AF';
+
+        return username
+            .split(/[\s_-]+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0]?.toUpperCase())
+            .join('') || 'AF';
+    }
+
     async initialize() {
         const token = this.session.getToken();
 
@@ -281,6 +306,31 @@ export class HomeController {
 
     closeRoster() {
         this.state.isRosterVisible = false;
+    }
+
+    async searchOpponent() {
+        if (this.state.matchSearch.isSearching) return;
+
+        const token = this.session.getToken();
+        this.state.matchSearch.isSearching = true;
+        this.state.matchSearch.data = null;
+        this.state.matchSearch.error = '';
+        this.state.matchSearch.avatarFailed = false;
+
+        try {
+            this.state.matchSearch.data = await this.matchesApi.search(token);
+        } catch (error) {
+            if (this.handleUnauthorized(error)) return;
+
+            this.state.matchSearch.error = error.message
+                || 'Не удалось найти противника.';
+        } finally {
+            this.state.matchSearch.isSearching = false;
+        }
+    }
+
+    handleOpponentAvatarError() {
+        this.state.matchSearch.avatarFailed = true;
     }
 
     logout() {
@@ -599,12 +649,18 @@ export class HomeController {
                 () => this.rewardProgressPercent
             ),
             rewardButtonLabel: this.vue.computed(() => this.rewardButtonLabel),
+            matchSearchJson: this.vue.computed(() => this.matchSearchJson),
+            matchOpponentInitials: this.vue.computed(
+                () => this.matchOpponentInitials
+            ),
             openRoster: this.openRoster.bind(this),
             closeRoster: this.closeRoster.bind(this),
             logout: this.logout.bind(this),
             openChest: this.openChest.bind(this),
             showNextReward: this.showNextReward.bind(this),
             closeRewardReveal: this.closeRewardReveal.bind(this),
+            searchOpponent: this.searchOpponent.bind(this),
+            handleOpponentAvatarError: this.handleOpponentAvatarError.bind(this),
             handlePlayerImageError: this.handlePlayerImageError.bind(this),
             handleRewardImageLoad: this.handleRewardImageLoad.bind(this)
         };

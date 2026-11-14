@@ -270,6 +270,123 @@ h2 {
     gap: 22px;
 }
 
+.attack-test-panel {
+    margin-bottom: 22px;
+    padding: clamp(20px, 3vw, 28px);
+    border: 3px solid var(--line-strong);
+    border-radius: 9px;
+    background: var(--surface);
+    box-shadow: 7px 7px 0 var(--shadow);
+}
+
+.attack-test-panel__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.attack-test-panel__error,
+.attack-test-panel__empty {
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.5;
+}
+
+.attack-test-panel__error {
+    color: var(--danger);
+}
+
+.attack-test-panel__result {
+    display: flex;
+    margin-top: 20px;
+    padding: 16px;
+    align-items: center;
+    gap: 16px;
+    border: 2px solid var(--accent-dark);
+    border-radius: 8px;
+    background: var(--surface-accent);
+}
+
+.attack-test-panel__avatar {
+    display: grid;
+    width: 72px;
+    aspect-ratio: 1;
+    flex: 0 0 auto;
+    place-items: center;
+    overflow: hidden;
+    border: 2px solid var(--accent-dark);
+    border-radius: 50%;
+    background: var(--surface-raised);
+    color: var(--accent);
+    font-size: 1rem;
+    font-weight: 900;
+}
+
+.attack-test-panel__avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.attack-test-panel__opponent {
+    display: grid;
+    min-width: 0;
+    gap: 5px;
+}
+
+.attack-test-panel__opponent .eyebrow {
+    margin: 0;
+}
+
+.attack-test-panel__opponent h3 {
+    margin: 0;
+    overflow: hidden;
+    font-size: 1.15rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.attack-test-panel__opponent span,
+.attack-test-panel__opponent small {
+    color: var(--muted);
+    font-size: 0.68rem;
+    line-height: 1.4;
+}
+
+.attack-test-panel__opponent small {
+    overflow-wrap: anywhere;
+}
+
+.attack-test-panel__details {
+    margin-top: 16px;
+    color: var(--accent);
+    font-size: 0.68rem;
+    font-weight: 850;
+    text-transform: uppercase;
+}
+
+.attack-test-panel__details summary {
+    cursor: pointer;
+}
+
+.attack-test-panel__json {
+    max-height: 360px;
+    margin: 20px 0 0;
+    padding: 16px;
+    overflow: auto;
+    border: 2px solid var(--line);
+    border-radius: 7px;
+    background: #0d141b;
+    color: var(--text);
+    font-size: 0.72rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    text-transform: none;
+}
+
 .chest-card,
 .section-card {
     position: relative;
@@ -1326,6 +1443,15 @@ noscript {
 
     .primary-grid {
         grid-template-columns: 1fr;
+    }
+
+    .attack-test-panel__header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .attack-test-panel__header .primary-button {
+        width: 100%;
     }
 
     .chest-card {

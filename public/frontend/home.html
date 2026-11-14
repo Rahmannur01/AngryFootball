@@ -50,6 +50,84 @@
                 </div>
             </section>
 
+            <section class="attack-test-panel" aria-labelledby="attack-test-title">
+                <div class="attack-test-panel__header">
+                    <div>
+                        <p class="eyebrow">Тест механики</p>
+                        <h2 id="attack-test-title">Поиск противника</h2>
+                    </div>
+                    <button
+                        class="primary-button"
+                        type="button"
+                        :disabled="state.matchSearch.isSearching"
+                        @click="searchOpponent"
+                    >
+                        {{ state.matchSearch.isSearching
+                            ? 'Ищем…'
+                            : 'Найти противника' }}
+                    </button>
+                </div>
+
+                <p
+                    v-if="state.matchSearch.error"
+                    class="attack-test-panel__error"
+                    role="alert"
+                >
+                    {{ state.matchSearch.error }}
+                </p>
+
+                <div
+                    v-if="state.matchSearch.data"
+                    class="attack-test-panel__result"
+                    aria-live="polite"
+                >
+                    <div class="attack-test-panel__avatar">
+                        <img
+                            v-if="state.matchSearch.data.opponent.avatar_url
+                                && !state.matchSearch.avatarFailed"
+                            :src="state.matchSearch.data.opponent.avatar_url"
+                            :alt="`Аватар ${state.matchSearch.data.opponent.username}`"
+                            referrerpolicy="no-referrer"
+                            @error="handleOpponentAvatarError"
+                        >
+                        <span v-else aria-hidden="true">
+                            {{ matchOpponentInitials }}
+                        </span>
+                    </div>
+                    <div class="attack-test-panel__opponent">
+                        <p class="eyebrow">Противник найден</p>
+                        <h3>{{ state.matchSearch.data.opponent.username }}</h3>
+                        <span
+                            v-if="!state.matchSearch.data.opponent.avatar_url
+                                || state.matchSearch.avatarFailed"
+                        >
+                            Аватар не установлен
+                        </span>
+                        <small>
+                            Матч: {{ state.matchSearch.data.match_key }}
+                        </small>
+                    </div>
+                </div>
+
+                <details
+                    v-if="matchSearchJson"
+                    class="attack-test-panel__details"
+                >
+                    <summary>Показать JSON</summary>
+                    <pre
+                        class="attack-test-panel__json"
+                        aria-label="JSON найденного матча"
+                    ><code>{{ matchSearchJson }}</code></pre>
+                </details>
+
+                <p
+                    v-if="!state.matchSearch.data && !state.matchSearch.error"
+                    class="attack-test-panel__empty"
+                >
+                    Полученный JSON появится здесь.
+                </p>
+            </section>
+
             <section class="primary-grid" aria-label="Игровые разделы">
                 <article
                     v-if="!state.chest.isComplete"

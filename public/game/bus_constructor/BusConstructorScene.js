@@ -4,12 +4,12 @@ const BUS_KEYS = [
     'Bus_constructor_3',
     'Bus_constructor_4'
 ];
-class BusScene extends Phaser.Scene {
+class BusConstructorScene extends Phaser.Scene {
     static MAX_PLAYERS_COUNT = 10;
 
     constructor() {
         super({
-            key: 'BusScene'
+            key: 'BusConstructorScene'
         });
         // Обработчики объектов из JSON по tag
         this.tagHandlers = {
@@ -42,7 +42,7 @@ class BusScene extends Phaser.Scene {
                 Number.isInteger(player.character_type_id) &&
                 player.character_type_id > 0
             ))
-            .slice(0, BusScene.MAX_PLAYERS_COUNT);
+            .slice(0, BusConstructorScene.MAX_PLAYERS_COUNT);
         this.playerTypesList = this.fieldPlayers
             .map(player => player.character_type_id);
         this.busTest = null;
@@ -99,7 +99,7 @@ class BusScene extends Phaser.Scene {
                 !this.busTest?.active &&
                 !this.busChangePending
             ),
-            maxPlayers: BusScene.MAX_PLAYERS_COUNT,
+            maxPlayers: BusConstructorScene.MAX_PLAYERS_COUNT,
             savePlayerSlot: (footballerId, slotId) => (
                 this.gameApi.setFootballerSlot(footballerId, slotId)
             ),
@@ -148,7 +148,7 @@ class BusScene extends Phaser.Scene {
             camera: this.cameraManager,
             ui: this.busSceneUI,
             goal: this.footballGoal,
-            requiredPlayers: BusScene.MAX_PLAYERS_COUNT
+            requiredPlayers: BusConstructorScene.MAX_PLAYERS_COUNT
         });
         this.busSceneUI.setActionHandlers({
             onStartTest: () => this.startBusTest(),

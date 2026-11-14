@@ -11,6 +11,11 @@ function getGameSize() {
 
 function createGameConfig() {
     const { width, height } = getGameSize();
+    const sceneClass = new URLSearchParams(window.location.search)
+        .get('scene') === 'attack'
+        ? AttackScene
+        : BusConstructorScene;
+
     return {
         type: Phaser.AUTO,
         parent: 'game-container',
@@ -31,7 +36,7 @@ function createGameConfig() {
                 velocityIterations: 8
             }
         },
-        scene: [BusScene]
+        scene: [sceneClass]
     };
 }
 

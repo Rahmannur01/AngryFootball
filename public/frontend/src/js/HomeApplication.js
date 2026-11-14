@@ -3,6 +3,7 @@ import { AuthSession } from './AuthSession.js';
 import { ChestsApi } from './ChestsApi.js';
 import { HomeController } from './HomeController.js';
 import { LineupApi } from './LineupApi.js';
+import { MatchesApi } from './MatchesApi.js';
 import { PlayerPortraits } from './PlayerPortraits.js';
 import { TeamApi } from './TeamApi.js';
 
@@ -22,6 +23,9 @@ export class HomeApplication {
             chestsApi: new ChestsApi({ baseUrl: `${basePath}/api/chests` }),
             teamApi: new TeamApi({ baseUrl: `${basePath}/api/team` }),
             lineupApi: new LineupApi({ baseUrl: `${basePath}/api/lineup` }),
+            matchesApi: new MatchesApi({
+                baseUrl: `${basePath}/api/matches`
+            }),
             playerPortraits: new PlayerPortraits(),
             session: new AuthSession()
         });

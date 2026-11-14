@@ -18,6 +18,7 @@ from backend.modules.auth.router import router as auth_router
 from backend.modules.chests.router import router as chests_router
 from backend.modules.lineup.router import router as lineup_router
 from backend.modules.lineup.models import Bus
+from backend.modules.matches.router import router as matches_router
 from backend.modules.team.router import router as team_router
 
 
@@ -95,6 +96,7 @@ app.include_router(auth_router)
 app.include_router(chests_router)
 app.include_router(team_router)
 app.include_router(lineup_router)
+app.include_router(matches_router)
 
 
 @app.get("/")
