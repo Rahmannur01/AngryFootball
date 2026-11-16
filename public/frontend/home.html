@@ -61,7 +61,7 @@
                             type="button"
                             @click="openMatchHistory"
                         >
-                            История матчей
+                            Статистика матчей
                         </button>
                         <button
                             class="primary-button"
@@ -496,12 +496,12 @@
                 <header class="match-history-dialog__header">
                     <div>
                         <p class="eyebrow">Последние 10 матчей</p>
-                        <h2 id="match-history-title">История матчей</h2>
+                        <h2 id="match-history-title">Общая статистика</h2>
                     </div>
                     <button
                         class="match-history-dialog__close"
                         type="button"
-                        aria-label="Закрыть историю матчей"
+                        aria-label="Закрыть статистику матчей"
                         @click="closeMatchHistory"
                     >
                         Закрыть
@@ -573,43 +573,47 @@
                         </button>
                     </div>
 
-                    <div
-                        v-else-if="!state.matchHistory.matches.length"
-                        class="match-history-state"
+                    <section
+                        v-else
+                        class="match-history-overview"
+                        :class="`match-history-overview--${state.matchHistory.role}`"
+                        :aria-label="state.matchHistory.role === 'attack'
+                            ? 'Общая статистика атак'
+                            : 'Общая статистика защиты'"
                     >
-                        <strong>
-                            {{ state.matchHistory.role === 'attack'
-                                ? 'История атак пока пуста'
-                                : 'На вас пока не нападали' }}
-                        </strong>
-                        <span>
-                            {{ state.matchHistory.role === 'attack'
-                                ? 'Начатые атаки появятся здесь.'
-                                : 'Атаки других игроков появятся здесь.' }}
-                        </span>
-                    </div>
-
-                    <div v-else class="match-history-results">
-                        <dl
-                            class="match-history-summary"
-                            :aria-label="state.matchHistory.role === 'attack'
-                                ? 'Общая статистика моих атак'
-                                : 'Общая статистика нападений на меня'"
-                        >
+                        <div class="match-history-overview__hero">
                             <div>
-                                <dt>Матчей</dt>
-                                <dd>{{ matchHistorySummary.matches }}</dd>
+                                <small>
+                                    {{ state.matchHistory.role === 'attack'
+                                        ? 'Проведено атак'
+                                        : 'Нападений на вас' }}
+                                </small>
+                                <strong>{{ matchHistorySummary.matches }}</strong>
                             </div>
+                        </div>
+
+                        <dl class="match-history-overview__stats">
                             <div>
                                 <dt>
+                                    <span aria-hidden="true">⚽</span>
                                     {{ state.matchHistory.role === 'attack'
-                                        ? 'Голов'
+                                        ? 'Забито голов'
                                         : 'Пропущено голов' }}
                                 </dt>
                                 <dd>{{ matchHistorySummary.goals }}</dd>
                             </div>
                             <div>
                                 <dt>
+                                    <span aria-hidden="true">🎯</span>
+                                    {{ state.matchHistory.role === 'attack'
+                                        ? 'Сделано ударов'
+                                        : 'Ударов по защите' }}
+                                </dt>
+                                <dd>{{ matchHistorySummary.shots }}</dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    <span aria-hidden="true">💥</span>
                                     {{ state.matchHistory.role === 'attack'
                                         ? 'Объектов уничтожено'
                                         : 'Объектов потеряно' }}
@@ -618,6 +622,7 @@
                             </div>
                             <div>
                                 <dt>
+                                    <span aria-hidden="true">👥</span>
                                     {{ state.matchHistory.role === 'attack'
                                         ? 'Футболистов выбито'
                                         : 'Футболистов потеряно' }}
@@ -625,74 +630,7 @@
                                 <dd>{{ matchHistorySummary.footballersDefeated }}</dd>
                             </div>
                         </dl>
-
-                        <div class="match-history-list">
-                            <article
-                                v-for="match in state.matchHistory.matches"
-                                :key="match.match_key"
-                                class="match-history-card"
-                                :class="`match-history-card--${match.status}`"
-                            >
-                                <header class="match-history-card__header">
-                                    <div class="match-history-card__avatar">
-                                        <img
-                                            v-if="match.opponent.avatar_url
-                                                && !match.avatarFailed"
-                                            :src="match.opponent.avatar_url"
-                                            :alt="`Аватар ${match.opponent.username}`"
-                                            loading="lazy"
-                                            decoding="async"
-                                            referrerpolicy="no-referrer"
-                                            @error="handleHistoryAvatarError(match)"
-                                        >
-                                        <span v-else aria-hidden="true">
-                                            {{ match.opponentInitials }}
-                                        </span>
-                                    </div>
-                                    <div class="match-history-card__identity">
-                                        <span>
-                                            {{ state.matchHistory.role === 'attack'
-                                                ? 'Противник'
-                                                : 'Нападавший' }}
-                                        </span>
-                                        <strong>{{ match.opponent.username }}</strong>
-                                        <time :datetime="match.historyAt">
-                                            {{ match.historyAtLabel }}
-                                        </time>
-                                    </div>
-                                    <span
-                                        class="match-history-card__status"
-                                        :class="`match-history-card__status--${match.status}`"
-                                    >
-                                        {{ match.statusLabel }}
-                                    </span>
-                                </header>
-
-                                <dl class="match-history-card__stats">
-                                    <div class="match-history-card__stat--goals">
-                                        <dt>
-                                            {{ state.matchHistory.role === 'attack'
-                                                ? 'Голы'
-                                                : 'Пропущено' }}
-                                        </dt>
-                                        <dd>{{ match.goals_scored }}</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Удары</dt>
-                                        <dd>{{ match.shots_count }}</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Объекты</dt>
-                                        <dd>{{ match.objectsProgressLabel }}</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Футболисты</dt>
-                                        <dd>{{ match.footballersProgressLabel }}</dd>
-                                    </div>
-                                </dl>
-                            </article>
-                        </div>
-                    </div>
+                    </section>
                 </div>
             </article>
         </div>

@@ -385,6 +385,10 @@ async def get_match_history(
             "limit": limit,
         },
     )
+    expired_count = await repository.expire_stale_matches(
+        db,
+        datetime.now(UTC),
+    )
     records = await repository.get_match_history(
         db,
         user_id,
@@ -437,6 +441,7 @@ async def get_match_history(
             "history_role": role.value,
             "limit": limit,
             "match_count": len(matches),
+            "expired_count": expired_count,
         },
     )
     return schemas.MatchHistoryResponse(matches=matches)

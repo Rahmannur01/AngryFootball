@@ -232,6 +232,7 @@ export class HomeController {
         return {
             matches: matches.length,
             goals: sum('goals_scored'),
+            shots: sum('shots_count'),
             objectsDestroyed: sum('objects_destroyed'),
             footballersDefeated: sum('footballers_defeated')
         };
@@ -377,9 +378,7 @@ export class HomeController {
                     role: this.state.matchHistory.role
                 }
             );
-            this.state.matchHistory.matches = response.matches.map(
-                match => this.normalizeHistoryMatch(match)
-            );
+            this.state.matchHistory.matches = response.matches;
         } catch (error) {
             if (this.handleUnauthorized(error)) return;
 
@@ -388,78 +387,6 @@ export class HomeController {
         } finally {
             this.state.matchHistory.isLoading = false;
         }
-    }
-
-    normalizeHistoryMatch(match) {
-        const historyAt = match.completed_at || match.created_at;
-        const historyDate = new Date(historyAt);
-        const historyAtLabel = this.formatHistoryDate(historyDate);
-        const username = match.opponent?.username || 'Игрок';
-        const statusLabels = {
-            created: 'В процессе',
-            completed: 'Завершён',
-            expired: 'Истёк',
-            cancelled: 'Отменён'
-        };
-        const formatProgress = (current, initial) => (
-            Number.isInteger(current) && Number.isInteger(initial)
-                ? `${current} / ${initial}`
-                : '—'
-        );
-
-        return {
-            ...match,
-            opponent: {
-                username,
-                avatar_url: match.opponent?.avatar_url || null
-            },
-            avatarFailed: false,
-            opponentInitials: this.getInitials(username),
-            historyAt,
-            historyAtLabel,
-            statusLabel: statusLabels[match.status] || 'Неизвестно',
-            objectsProgressLabel: formatProgress(
-                match.objects_destroyed,
-                match.initial_objects
-            ),
-            footballersProgressLabel: formatProgress(
-                match.footballers_defeated,
-                match.initial_footballers
-            )
-        };
-    }
-
-    formatHistoryDate(date, now = new Date()) {
-        if (Number.isNaN(date.getTime())) return 'Дата неизвестна';
-
-        const startOfDay = (value) => new Date(
-            value.getFullYear(),
-            value.getMonth(),
-            value.getDate()
-        );
-        const daysAgo = Math.round(
-            (startOfDay(now) - startOfDay(date)) / 86_400_000
-        );
-        const time = new Intl.DateTimeFormat('ru-RU', {
-            hour: '2-digit',
-            minute: '2-digit'
-        }).format(date);
-
-        if (daysAgo === 0) return `Сегодня, ${time}`;
-        if (daysAgo === 1) return `Вчера, ${time}`;
-
-        const dateLabel = new Intl.DateTimeFormat('ru-RU', {
-            day: 'numeric',
-            month: 'short',
-            year: date.getFullYear() === now.getFullYear()
-                ? undefined
-                : 'numeric'
-        }).format(date);
-        return `${dateLabel}, ${time}`;
-    }
-
-    handleHistoryAvatarError(match) {
-        match.avatarFailed = true;
     }
 
     async searchOpponent() {
@@ -861,8 +788,6 @@ export class HomeController {
             handleOpponentAvatarError: this.handleOpponentAvatarError.bind(this),
             handleMatchPlayerAvatarError:
                 this.handleMatchPlayerAvatarError.bind(this),
-            handleHistoryAvatarError:
-                this.handleHistoryAvatarError.bind(this),
             handlePlayerImageError: this.handlePlayerImageError.bind(this),
             handleRewardImageLoad: this.handleRewardImageLoad.bind(this)
         };

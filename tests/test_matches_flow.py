@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine
@@ -412,6 +412,27 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
             role=schemas.MatchHistoryRole.DEFENSE,
         )
         assert stranger_defense_history.matches == []
+
+        now = datetime.now(UTC)
+        stale_match = Match(
+            attacker_id=stranger.id,
+            defender_id=attacker.id,
+            defense_snapshot={"bus_id": bus.id, "players": []},
+            status=MatchStatus.CREATED,
+            created_at=now - timedelta(hours=2),
+            expires_at=now - timedelta(hours=1),
+        )
+        session.add(stale_match)
+        await session.commit()
+
+        stale_history = await service.get_match_history(
+            session,
+            attacker.id,
+            role=schemas.MatchHistoryRole.DEFENSE,
+        )
+        assert len(stale_history.matches) == 1
+        assert stale_history.matches[0].match_key == stale_match.match_key
+        assert stale_history.matches[0].status == MatchStatus.EXPIRED
 
         with pytest.raises(repository.InvalidMatchDataError):
             await service.get_match_history(

@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -485,6 +485,54 @@ async def get_match_history(
         )
         for row in rows
     ]
+
+
+async def expire_stale_matches(
+    db: AsyncSession,
+    expired_before: datetime,
+) -> int:
+    """Persist expiration for every match whose start window has elapsed."""
+
+    if not isinstance(expired_before, datetime):
+        raise InvalidMatchDataError("expired_before должен быть datetime")
+
+    statement = (
+        update(Match)
+        .where(
+            Match.status == MatchStatus.CREATED,
+            Match.expires_at <= expired_before,
+        )
+        .values(status=MatchStatus.EXPIRED)
+        .execution_options(synchronize_session=False)
+    )
+
+    try:
+        result = await db.execute(statement)
+        await db.commit()
+    except SQLAlchemyError as error:
+        await db.rollback()
+        logger.exception(
+            "Stale match expiration failed",
+            extra={
+                "event": "match.expiration_failed",
+                "expired_before": expired_before.isoformat(),
+            },
+        )
+        raise MatchWriteError(
+            "Не удалось обновить просроченные матчи"
+        ) from error
+
+    expired_count = max(result.rowcount or 0, 0)
+    if expired_count:
+        logger.info(
+            "Stale matches expired",
+            extra={
+                "event": "match.expired_bulk",
+                "expired_before": expired_before.isoformat(),
+                "expired_count": expired_count,
+            },
+        )
+    return expired_count
 
 
 async def get_match_shot(
