@@ -33,6 +33,13 @@ class MatchStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class MatchShotStatus(StrEnum):
+    """Kind of state stored in a match shot row."""
+
+    START = "start"
+    SHOT = "shot"
+
+
 class Match(Base):
     """An attack bound to an immutable defense snapshot."""
 
@@ -95,5 +102,55 @@ class Match(Base):
             "ix_matches_status_expires_at",
             "status",
             "expires_at",
+        ),
+    )
+
+
+class MatchShot(Base):
+    """A coarse client-side snapshot captured at start or after a shot."""
+
+    __tablename__ = "match_shots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    match_id: Mapped[int] = mapped_column(
+        ForeignKey("matches.id", ondelete="CASCADE"),
+    )
+    sequence: Mapped[int]
+    status: Mapped[MatchShotStatus] = mapped_column(
+        SQLAlchemyEnum(
+            MatchShotStatus,
+            name="match_shot_status",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=lambda enum_class: [
+                status.value for status in enum_class
+            ],
+        ),
+    )
+    goal_scored: Mapped[bool] = mapped_column(default=False)
+    objects_remaining: Mapped[int]
+    footballers_remaining: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "match_id",
+            "sequence",
+            name="uq_match_shots_match_id_sequence",
+        ),
+        CheckConstraint(
+            "sequence BETWEEN 0 AND 10",
+            name="ck_match_shots_sequence_range",
+        ),
+        CheckConstraint(
+            "objects_remaining >= 0",
+            name="ck_match_shots_objects_remaining_nonnegative",
+        ),
+        CheckConstraint(
+            "footballers_remaining BETWEEN 0 AND 10",
+            name="ck_match_shots_footballers_remaining_range",
         ),
     )

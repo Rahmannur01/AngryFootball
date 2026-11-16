@@ -88,9 +88,15 @@
                     </button>
                 </div>
 
-                <div id="shots-counter" hidden>
-                    ⚽
-                    <span id="shots-count">0</span>
+                <div id="match-counters" hidden>
+                    <div id="goals-counter" class="match-counter" aria-label="Забитые голы">
+                        🥅
+                        <span id="goals-count">0</span>
+                    </div>
+                    <div id="shots-counter" class="match-counter" aria-label="Оставшиеся удары">
+                        ⚽
+                        <span id="shots-count">0</span>
+                    </div>
                 </div>
             </div>
 
@@ -127,10 +133,75 @@
                 </div>
             </div>
 
+            <div
+                id="goal-effect"
+                class="goal-effect"
+                role="status"
+                aria-live="assertive"
+                aria-atomic="true"
+                hidden
+            >
+                <strong>ГОЛ!</strong>
+            </div>
+
+            <div
+                id="match-result-overlay"
+                class="match-result-overlay"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="match-result-title"
+                hidden
+            >
+                <section class="match-result-card">
+                    <div class="match-result-card__eyebrow">
+                        Матч завершён
+                    </div>
+                    <h2 id="match-result-title">Результат атаки</h2>
+
+                    <div class="match-result-stats">
+                        <div class="match-result-stat">
+                            <span class="match-result-stat__icon" aria-hidden="true">⚽</span>
+                            <strong id="match-result-goals">0</strong>
+                            <span>Голов</span>
+                        </div>
+                        <div class="match-result-stat">
+                            <span class="match-result-stat__icon" aria-hidden="true">💥</span>
+                            <strong id="match-result-objects">0</strong>
+                            <span>Объектов уничтожено</span>
+                        </div>
+                        <div class="match-result-stat">
+                            <span class="match-result-stat__icon" aria-hidden="true">🛡️</span>
+                            <strong id="match-result-footballers">0</strong>
+                            <span>Футболистов выбито</span>
+                        </div>
+                        <div class="match-result-stat">
+                            <span class="match-result-stat__icon" aria-hidden="true">🎯</span>
+                            <strong id="match-result-shots">10</strong>
+                            <span>Ударов выполнено</span>
+                        </div>
+                    </div>
+
+                    <a
+                        id="match-result-home"
+                        class="match-result-card__home"
+                        href="../../frontend/home.html"
+                    >
+                        Вернуться на главную
+                    </a>
+                </section>
+            </div>
+
         </div>
     </div>
     <div id="game-loading" role="status" aria-live="polite">
-        Загрузка…
+        <span id="game-loading-message">Загрузка…</span>
+        <a
+            id="game-loading-home"
+            href="../../frontend/home.html"
+            hidden
+        >
+        Вернуться на главную
+        </a>
     </div>
 
     <!-- PHONE ROTATION -->

@@ -47,8 +47,12 @@ class BusSceneUI {
         this.randomLineupButton = document.getElementById('random-lineup-btn');
         this.exitTestButton = document.getElementById('exit-test-btn');
         this.restartTestButton = document.getElementById('restart-test-btn');
-        this.shootUsedElement = document.getElementById('shots-counter');
+        this.matchCountersElement = document.getElementById('match-counters');
+        this.goalsCounterContainer = document.getElementById('goals-counter');
         this.shootUsedCounterElement = document.getElementById('shots-count');
+        this.goalsCounterElement = document.getElementById('goals-count');
+        this.goalEffectElement = document.getElementById('goal-effect');
+        this.goalEffectTimer = null;
 
         this.currentPlayerType = -1;
         this.currentClickedCard = null;
@@ -222,8 +226,13 @@ class BusSceneUI {
         this.randomLineupButton.hidden = active;
         this.exitTestButton.hidden = !active;
         this.restartTestButton.hidden = !active;
-        this.shootUsedElement.hidden = !active;
+        this.setMatchCountersVisible(active);
         this.shotTypesPanel.hidden = !active;
+    }
+
+    setMatchCountersVisible(visible) {
+        this.matchCountersElement.hidden = !visible;
+        this.matchCountersElement.style.display = visible ? 'flex' : '';
     }
 
     setActiveShotTypesPanel(active, specialShotsLeft) {
@@ -256,6 +265,37 @@ class BusSceneUI {
         this.shootUsedCounterElement.textContent = `${count}`;
     }
 
+    setGoalCount(count) {
+        this.goalsCounterElement.textContent = `${count}`;
+    }
+
+    showGoalEffect() {
+        if (!this.goalEffectElement || !this.goalsCounterContainer) return;
+
+        globalThis.clearTimeout(this.goalEffectTimer);
+        this.goalEffectElement.hidden = false;
+        this.goalEffectElement.classList.remove('goal-effect--active');
+        this.goalsCounterContainer.classList.remove(
+            'match-counter--goal-pop'
+        );
+
+        // Reflow allows the animation to restart for every confirmed goal.
+        void this.goalEffectElement.offsetWidth;
+        this.goalEffectElement.classList.add('goal-effect--active');
+        this.goalsCounterContainer.classList.add(
+            'match-counter--goal-pop'
+        );
+
+        this.goalEffectTimer = globalThis.setTimeout(() => {
+            this.goalEffectElement.hidden = true;
+            this.goalEffectElement.classList.remove('goal-effect--active');
+            this.goalsCounterContainer.classList.remove(
+                'match-counter--goal-pop'
+            );
+            this.goalEffectTimer = null;
+        }, 850);
+    }
+
     selectShotType(type) {
         const selectedButton = [...this.shotTypeButtons].find(
             button => button.dataset.shotType === type
@@ -278,6 +318,15 @@ class BusSceneUI {
     }
 
     destroy() {
+        globalThis.clearTimeout(this.goalEffectTimer);
+        this.goalEffectTimer = null;
+        if (this.goalEffectElement) {
+            this.goalEffectElement.hidden = true;
+            this.goalEffectElement.classList.remove('goal-effect--active');
+        }
+        this.goalsCounterContainer?.classList.remove(
+            'match-counter--goal-pop'
+        );
         this.clearSelection();
         for (const element of this.portraitElements) {
             const card = element.closest('.player-card');

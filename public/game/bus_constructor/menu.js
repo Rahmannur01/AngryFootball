@@ -1,6 +1,8 @@
 const rotateOverlay = document.getElementById('rotate-overlay');
 const gameContainer = document.getElementById('game-container');
 const gameLoading = document.getElementById('game-loading');
+const gameLoadingMessage = document.getElementById('game-loading-message');
+const gameLoadingHome = document.getElementById('game-loading-home');
 const fullscreenButton = document.getElementById('fullscreen-btn');
 
 let lastViewportWidth = 0;
@@ -193,10 +195,22 @@ async function startGame() {
         updateOrientation();
     } catch (error) {
         console.error('Ошибка запуска игры:', error);
-        gameLoading.textContent = error instanceof Error
-            ? `Ошибка загрузки: ${error.message}`
-            : 'Не удалось запустить игру';
-        gameLoading.classList.add('game-loading--error');
+        const isRepeatedLaunch =
+            error instanceof GameApiError &&
+            error.status === 409 &&
+            error.message.includes('Матч уже был запущен');
+
+        gameLoadingMessage.textContent = isRepeatedLaunch
+            ? 'Матч уже был запущен. Повторный запуск недоступен.'
+            : error instanceof Error
+                ? `Ошибка загрузки: ${error.message}`
+                : 'Не удалось запустить игру';
+        gameLoadingHome.hidden = false;
+        gameLoading.classList.add(
+            isRepeatedLaunch
+                ? 'game-loading--blocked'
+                : 'game-loading--error'
+        );
     }
 }
 

@@ -1,3 +1,11 @@
+class GameApiError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.name = 'GameApiError';
+        this.status = status;
+    }
+}
+
 class GameApi {
     static ACCESS_TOKEN_STORAGE_KEY = 'angry-football.access-token';
 
@@ -35,7 +43,7 @@ class GameApi {
             const message = typeof payload?.detail === 'string'
                 ? payload.detail
                 : `Ошибка запроса: HTTP ${response.status}`;
-            throw new Error(message);
+            throw new GameApiError(message, response.status);
         }
 
         return payload;
@@ -91,6 +99,111 @@ class GameApi {
             cache: 'no-store'
         });
         return this.validateInitialLineup(payload);
+    }
+
+    validateMatch(payload, matchKey) {
+        if (payload?.match_key !== matchKey) {
+            throw new Error('Сервер вернул другой идентификатор матча');
+        }
+        if (!Number.isInteger(payload?.defense?.bus_id) ||
+            payload.defense.bus_id <= 0) {
+            throw new Error('Сервер вернул некорректный автобус противника');
+        }
+        if (!Array.isArray(payload.defense.players)) {
+            throw new Error('Сервер вернул некорректную защиту противника');
+        }
+
+        const occupiedSlots = new Set();
+        for (const player of payload.defense.players) {
+            if (!Number.isInteger(player?.footballer_id) ||
+                player.footballer_id <= 0) {
+                throw new Error('Сервер вернул некорректного футболиста');
+            }
+            if (player.character_type_id !== null &&
+                (!Number.isInteger(player.character_type_id) ||
+                    player.character_type_id <= 0)) {
+                throw new Error('Сервер вернул некорректный тип игрока');
+            }
+            if (!Number.isInteger(player.slot_id) || player.slot_id <= 0) {
+                throw new Error('Сервер вернул некорректное место игрока');
+            }
+            if (occupiedSlots.has(player.slot_id)) {
+                throw new Error('Сервер вернул повторяющиеся места');
+            }
+            occupiedSlots.add(player.slot_id);
+        }
+
+        return payload;
+    }
+
+    async getMatch(matchKey) {
+        if (typeof matchKey !== 'string' || !matchKey.trim()) {
+            throw new TypeError('Не указан идентификатор матча');
+        }
+
+        const payload = await this.request(
+            `/api/matches/${encodeURIComponent(matchKey)}`,
+            { cache: 'no-store' }
+        );
+        return this.validateMatch(payload, matchKey);
+    }
+
+    validateMatchShot(payload, matchKey, shot) {
+        if (payload?.match_key !== matchKey) {
+            throw new Error('Сервер вернул другой идентификатор матча');
+        }
+
+        const expectedStatus = shot.sequence === 0 ? 'start' : 'shot';
+        const responseMatches =
+            payload.sequence === shot.sequence &&
+            payload.status === expectedStatus &&
+            payload.goal_scored === shot.goal_scored &&
+            payload.objects_remaining === shot.objects_remaining &&
+            payload.footballers_remaining === shot.footballers_remaining;
+
+        if (!responseMatches) {
+            throw new Error('Сервер сохранил другую статистику удара');
+        }
+
+        return payload;
+    }
+
+    async createMatchShot(matchKey, shot) {
+        if (typeof matchKey !== 'string' || !matchKey.trim()) {
+            throw new TypeError('Не указан идентификатор матча');
+        }
+        if (!Number.isInteger(shot?.sequence) ||
+            shot.sequence < 0 || shot.sequence > 10) {
+            throw new TypeError('Некорректный номер удара');
+        }
+        if (typeof shot.goal_scored !== 'boolean') {
+            throw new TypeError('Некорректный признак гола');
+        }
+        if (shot.sequence === 0 && shot.goal_scored) {
+            throw new TypeError('Начальное состояние не может содержать гол');
+        }
+        if (!Number.isInteger(shot.objects_remaining) ||
+            shot.objects_remaining < 0) {
+            throw new TypeError('Некорректное количество объектов');
+        }
+        if (!Number.isInteger(shot.footballers_remaining) ||
+            shot.footballers_remaining < 0 ||
+            shot.footballers_remaining > 10) {
+            throw new TypeError('Некорректное количество футболистов');
+        }
+
+        const payload = await this.request(
+            `/api/matches/${encodeURIComponent(matchKey)}/shots`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(shot)
+            }
+        );
+
+        return this.validateMatchShot(payload, matchKey, shot);
     }
 
     async getBus() {
@@ -199,3 +312,4 @@ class GameApi {
 }
 
 window.GameApi = GameApi;
+window.GameApiError = GameApiError;

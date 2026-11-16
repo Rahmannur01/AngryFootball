@@ -6,25 +6,40 @@ class AttackScene extends Phaser.Scene {
     }
 
     init() {
+        const match = window.ATTACK_MATCH;
+        if (!match?.defense) {
+            throw new Error('Данные защиты противника не загружены');
+        }
+
         this.busKey = Object.keys(window.SCENES_DATA || {}).find(
-            key => window.SCENES_DATA[key]?.id === window.USER_BUS_ID
+            key => window.SCENES_DATA[key]?.id === match.defense.bus_id
         );
         if (!this.busKey) {
             throw new Error(
-                `Автобус с id=${window.USER_BUS_ID} отсутствует в scenes_data.json`
+                `Автобус с id=${match.defense.bus_id} отсутствует в scenes_data.json`
             );
         }
 
-        const teamPlayers = Array.isArray(window.USER_TEAM_PLAYERS)
-            ? window.USER_TEAM_PLAYERS
+        const defensePlayers = Array.isArray(match.defense.players)
+            ? match.defense.players
             : [];
-        this.fieldPlayers = teamPlayers
-            .filter(player => player.position !== 'Goalkeeper')
+        this.fieldPlayers = defensePlayers
             .filter(player => (
                 Number.isInteger(player.character_type_id) &&
                 player.character_type_id > 0
             ))
             .slice(0, AttackScene.MAX_PLAYERS_COUNT);
+
+        this.matchKey = match.match_key;
+        this.gameApi = new GameApi();
+        this.nextShotSequence = 0;
+        this.matchStatistics = {
+            initialObjects: 0,
+            initialFootballers: 0,
+            goals: 0,
+            shots: 0
+        };
+        this.matchResult = null;
 
         this.ui = null;
         this.lineup = null;
@@ -79,7 +94,7 @@ class AttackScene extends Phaser.Scene {
         this.cameraManager.setup();
 
         this.busManager.load(this.busKey);
-        this.placeUserPlayers();
+        this.placeDefensePlayers();
 
         this.footballGoal = new FootballGoal(this);
         this.busTest = new BusTestController(this, {
@@ -88,7 +103,9 @@ class AttackScene extends Phaser.Scene {
             camera: this.cameraManager,
             ui: this.ui,
             goal: this.footballGoal,
-            requiredPlayers: this.lineup.count
+            requiredPlayers: this.lineup.count,
+            onShotComplete: (statistics) =>
+                this.recordCompletedShot(statistics)
         });
 
         if (!this.busTest.start()) {
@@ -96,12 +113,133 @@ class AttackScene extends Phaser.Scene {
         }
 
         this.hideConstructorControls();
+        this.showAttackHud();
+        this.setupMatchResult();
+        this.busTest.ballControls?.setGameFinished(true);
         this.events.once('shutdown', this.shutdown, this);
-        window.busGameReady = true;
-        window.dispatchEvent(new Event('busgame:ready'));
+
+        this.initializeAttackStatistics()
+            .then(() => {
+                if (!this.busTest?.active) return;
+
+                this.busTest.ballControls?.setGameFinished(false);
+                window.busGameReady = true;
+                window.dispatchEvent(new Event('busgame:ready'));
+            })
+            .catch((error) => {
+                console.error(
+                    'Не удалось сохранить начальное состояние атаки:',
+                    error
+                );
+                window.dispatchEvent(new CustomEvent('busgame:error', {
+                    detail: error
+                }));
+            });
     }
 
-    placeUserPlayers() {
+    async initializeAttackStatistics() {
+        const statistics = this.busTest.getShotStatistics();
+        const initialState = await this.saveShotStatistics(0, statistics);
+        this.matchStatistics.initialObjects = initialState.objects_remaining;
+        this.matchStatistics.initialFootballers =
+            initialState.footballers_remaining;
+        this.nextShotSequence = 1;
+    }
+
+    async recordCompletedShot(statistics) {
+        const sequence = this.nextShotSequence;
+        if (!Number.isInteger(sequence) || sequence < 1 || sequence > 10) {
+            throw new Error('Некорректная последовательность ударов');
+        }
+
+        const savedShot = await this.saveShotStatistics(
+            sequence,
+            statistics
+        );
+        this.matchStatistics.shots = sequence;
+        if (savedShot.goal_scored) {
+            this.matchStatistics.goals += 1;
+        }
+        this.nextShotSequence += 1;
+
+        if (savedShot.match_status === 'completed') {
+            this.showMatchResult(savedShot);
+        }
+
+        return savedShot;
+    }
+
+    async saveShotStatistics(sequence, statistics) {
+        const savedShot = await this.gameApi.createMatchShot(
+            this.matchKey,
+            {
+                sequence,
+                goal_scored: statistics.goalScored,
+                objects_remaining: statistics.objectsCount,
+                footballers_remaining: statistics.footballersCount
+            }
+        );
+        console.log('Статистика атаки сохранена:', savedShot);
+        return savedShot;
+    }
+
+    setupMatchResult() {
+        const overlay = document.getElementById('match-result-overlay');
+        const goals = document.getElementById('match-result-goals');
+        const objects = document.getElementById('match-result-objects');
+        const footballers = document.getElementById(
+            'match-result-footballers'
+        );
+        const shots = document.getElementById('match-result-shots');
+        const home = document.getElementById('match-result-home');
+
+        if (!overlay || !goals || !objects || !footballers || !shots || !home) {
+            throw new Error('Интерфейс результата матча не найден');
+        }
+
+        overlay.hidden = true;
+        this.matchResult = {
+            overlay,
+            goals,
+            objects,
+            footballers,
+            shots,
+            home
+        };
+    }
+
+    showMatchResult(finalShot) {
+        if (!this.matchResult) return;
+
+        const destroyedObjects = Math.max(
+            0,
+            this.matchStatistics.initialObjects - finalShot.objects_remaining
+        );
+        const defeatedFootballers = Math.max(
+            0,
+            this.matchStatistics.initialFootballers -
+                finalShot.footballers_remaining
+        );
+
+        this.matchResult.goals.textContent = String(
+            this.matchStatistics.goals
+        );
+        this.matchResult.objects.textContent = String(destroyedObjects);
+        this.matchResult.footballers.textContent = String(
+            defeatedFootballers
+        );
+        this.matchResult.shots.textContent = String(
+            this.matchStatistics.shots
+        );
+        this.matchResult.overlay.hidden = false;
+        this.busTest?.ballControls?.setGameFinished(true);
+
+        requestAnimationFrame(() => {
+            this.matchResult?.home.focus({ preventScroll: true });
+        });
+    }
+
+    placeDefensePlayers() {
         const objects = this.busManager.getObjects() || {};
         const seats = Object.entries(objects)
             .filter(([, object]) => (
@@ -137,7 +275,7 @@ class AttackScene extends Phaser.Scene {
                 slotId,
                 type: footballer.character_type_id,
                 cardId,
-                footballerId: footballer.id
+                footballerId: footballer.footballer_id
             });
             if (placed) occupiedSlots.add(slotId);
         });
@@ -152,11 +290,24 @@ class AttackScene extends Phaser.Scene {
         this.ui.restartTestButton.hidden = true;
     }
 
+    showAttackHud() {
+        this.ui.setMatchCountersVisible(true);
+        this.ui.setGoalCount(this.busTest?.goalsScored || 0);
+        this.ui.setShootCount(
+            this.busTest?.shotUsed ?? BusTestController.MAX_SHOT_COUNT
+        );
+    }
+
     update(_time, delta) {
         this.busTest?.update(delta);
     }
 
     shutdown() {
+        this.ui?.setMatchCountersVisible(false);
+        if (this.matchResult) {
+            this.matchResult.overlay.hidden = true;
+            this.matchResult = null;
+        }
         this.busTest?.destroy();
         this.footballGoal?.destroy();
         this.lineup?.destroy();

@@ -4,7 +4,15 @@ class BusTestController {
     static MAX_BOMB_SHOT = 3;
     static MAX_BOOST_SHOT = 3;
 
-    constructor(scene, { lineup, busManager, camera, ui, goal, requiredPlayers = 10 }) {
+    constructor(scene, {
+        lineup,
+        busManager,
+        camera,
+        ui,
+        goal,
+        requiredPlayers = 10,
+        onShotComplete = () => { }
+    }) {
         this.scene = scene;
         this.lineup = lineup;
         this.busManager = busManager;
@@ -12,6 +20,7 @@ class BusTestController {
         this.ui = ui;
         this.goal = goal;
         this.requiredPlayers = requiredPlayers;
+        this.onShotComplete = onShotComplete;
         this.active = false;
         this.ball = null;
         this.ballControls = null;
@@ -21,6 +30,11 @@ class BusTestController {
         this.snapshot = null;
         this.allDynamicObjects = null;
         this.isShotAbilityUsed = false;
+        this.goalScored = false;
+        this.goalsScored = 0;
+        this.isCompletingShot = false;
+        this.completionRetryTimer = null;
+        this.goalCollisionHandler = this.onGoalCollision.bind(this);
         this.shotUsed = BusTestController.MAX_SHOT_COUNT;
         this.wakeNextFrameTimer = null;
         this.wakeRetryTimer = null;
@@ -48,6 +62,14 @@ class BusTestController {
             this.lineup.clearSeatSelection();
 
             this.ball = new Ball(this.scene, { x: 350, y: 900 });
+            this.scene.matter.world.on(
+                'collisionstart',
+                this.goalCollisionHandler
+            );
+            this.scene.matter.world.on(
+                'collisionactive',
+                this.goalCollisionHandler
+            );
             this.goalkeeper = new Goalkeeper(this.scene, {
                 x: this.goal.sprite.x - 150,
                 y: 846,
@@ -88,6 +110,8 @@ class BusTestController {
             this.health.update();
 
             this.isShotAbilityUsed = false;
+            this.goalScored = false;
+            this.goalsScored = 0;
 
             this.shotUsed = BusTestController.MAX_SHOT_COUNT;
             this.specialShotsLeft = {
@@ -96,6 +120,7 @@ class BusTestController {
             };
             this.ui.setActiveShotTypesPanel(true, this.specialShotsLeft);
             this.ui.setShootCount(this.shotUsed);
+            this.ui.setGoalCount(this.goalsScored);
             this.ui.updateSpecialShotCount(this.specialShotsLeft);
 
             return true;
@@ -114,11 +139,13 @@ class BusTestController {
         this.snapshot = null;
 
         this.shotUsed = BusTestController.MAX_SHOT_COUNT;
+        this.goalsScored = 0;
         this.specialShotsLeft = {
             boost: BusTestController.MAX_BOOST_SHOT,
             bomb: BusTestController.MAX_BOMB_SHOT
         };
         this.ui.setShootCount(this.shotUsed);
+        this.ui.setGoalCount(this.goalsScored);
         this.ui.setActiveShotTypesPanel(true, this.specialShotsLeft);
         this.ui.updateSpecialShotCount(this.specialShotsLeft);
 
@@ -139,6 +166,8 @@ class BusTestController {
     update(delta) {
         this.ball?.update(delta);
         this.health?.update();
+
+        if (this.isCompletingShot) return;
 
         if (!this.ball?.hasBeenShot) {
             this.settleTimer = 0;
@@ -178,6 +207,36 @@ class BusTestController {
         ].filter(body =>
             body && !body.isStatic && !body.isSensor
         );
+    }
+
+    getDynamicObjects() {
+        const nonLivingObjects = Object.values(
+            this.busManager.getObjects() || {}
+        ).filter(object => (
+            object?.body &&
+            !object.body.isStatic &&
+            !object.body.isSensor
+        ));
+        const footballers = this.lineup.getPlayers()
+            .filter(entry => entry?.player && !entry.player.destroyed);
+
+        return {
+            nonLivingObjects,
+            footballers
+        };
+    }
+
+    getShotStatistics() {
+        const {
+            nonLivingObjects,
+            footballers
+        } = this.getDynamicObjects();
+
+        return {
+            goalScored: this.goalScored,
+            objectsCount: nonLivingObjects.length,
+            footballersCount: footballers.length
+        };
     }
 
     onAbilityAction() {
@@ -248,16 +307,45 @@ class BusTestController {
         return true;
     }
 
-    resetBall() {
+    async resetBall() {
+        if (this.isCompletingShot) return;
+
+        const statistics = this.getShotStatistics();
+        this.isCompletingShot = true;
+        this.ballControls?.setGameFinished(true);
+
+        try {
+            await this.onShotComplete(statistics);
+        } catch (error) {
+            console.error('Не удалось сохранить статистику удара:', error);
+            this.completionRetryTimer?.remove(false);
+            this.completionRetryTimer = this.scene.time.delayedCall(
+                2000,
+                () => {
+                    this.completionRetryTimer = null;
+                    this.isCompletingShot = false;
+                }
+            );
+            return;
+        }
+
+        if (!this.active || !this.ball) {
+            this.isCompletingShot = false;
+            return;
+        }
+
         this.particles.stopBoostParticles();
         this.ball.reset();
         this.isShotAbilityUsed = false;
+        this.goalScored = false;
+        this.isCompletingShot = false;
 
         if (this.shotUsed <= 0) {
             this.finishShotAttempts();
             return;
         }
 
+        this.ballControls?.setGameFinished(false);
         this.ui.setActiveShotTypesPanel(
             true,
             this.specialShotsLeft
@@ -341,6 +429,29 @@ class BusTestController {
         this.ui.setShootCount(this.shotUsed);
     }
 
+    onGoalCollision(event) {
+        if (this.goalScored || !this.active || !this.ball?.hasBeenShot) return;
+
+        const ballBody = this.ball.sprite.body;
+        const goalSensor = this.goal?.sensor;
+        const isGoal = event.pairs.some(({ bodyA, bodyB }) => {
+            const rootBodyA = bodyA.parent || bodyA;
+            const rootBodyB = bodyB.parent || bodyB;
+
+            return (
+                (rootBodyA === ballBody && rootBodyB === goalSensor) ||
+                (rootBodyA === goalSensor && rootBodyB === ballBody)
+            );
+        });
+        if (!isGoal || !this.goal.hasBallCrossedLine(ballBody)) return;
+
+        this.goalScored = true;
+        this.goalsScored += 1;
+        this.ui.setGoalCount(this.goalsScored);
+        this.ui.showGoalEffect?.();
+        console.log('Гол!');
+    }
+
     finishShotAttempts() {
         this.shotUsed = 0;
         this.specialShotsLeft = {
@@ -355,10 +466,21 @@ class BusTestController {
     }
 
     clearResources() {
+        this.scene.matter.world.off(
+            'collisionstart',
+            this.goalCollisionHandler
+        );
+        this.scene.matter.world.off(
+            'collisionactive',
+            this.goalCollisionHandler
+        );
         this.wakeNextFrameTimer?.remove(false);
         this.wakeNextFrameTimer = null;
         this.wakeRetryTimer?.remove(false);
         this.wakeRetryTimer = null;
+        this.completionRetryTimer?.remove(false);
+        this.completionRetryTimer = null;
+        this.isCompletingShot = false;
         this.health?.destroy();
         this.health = null;
         this.ballControls?.destroy();

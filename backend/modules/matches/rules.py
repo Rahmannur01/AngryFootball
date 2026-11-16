@@ -2,6 +2,10 @@ from typing import Final
 
 
 MAX_DEFENSE_PLAYER_COUNT: Final[int] = 10
+INITIAL_MATCH_SHOT_SEQUENCE: Final[int] = 0
+MAX_MATCH_SHOT_COUNT: Final[int] = 10
+DEFAULT_MATCH_HISTORY_LIMIT: Final[int] = 10
+MAX_MATCH_HISTORY_LIMIT: Final[int] = 20
 MIN_SLOT_ID: Final[int] = 1
 MAX_SLOT_ID: Final[int] = 10
 MATCH_CANDIDATE_POOL_SIZE: Final[int] = 10

@@ -40,6 +40,16 @@ function createGameConfig() {
     };
 }
 
+function getLaunchContext() {
+    const params = new URLSearchParams(window.location.search);
+    const isAttack = params.get('scene') === 'attack';
+
+    return {
+        isAttack,
+        matchKey: isAttack ? params.get('match_key') : null
+    };
+}
+
 async function fetchJSON(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -52,36 +62,68 @@ window.startBusGame = function () {
     if (startPromise) return startPromise;
 
     startPromise = (async () => {
+        const launch = getLaunchContext();
+        if (launch.isAttack && !launch.matchKey) {
+            throw new Error('Не указан идентификатор матча');
+        }
+
+        const gameApi = new GameApi();
         const [
             scenesData,
             playerRagdoll,
-            initialLineup
+            scenePayload
         ] = await Promise.all([
             fetchJSON('./scenes_data.json'),
             fetchJSON('./Player_ragdoll.json'),
-            new GameApi().getInitialLineup()
+            launch.isAttack
+                ? gameApi.getMatch(launch.matchKey)
+                : gameApi.getInitialLineup()
         ]);
         window.SCENES_DATA = scenesData;
         window.PLAYER_RAGDOLL = playerRagdoll;
-        window.USER_TEAM_PLAYERS = initialLineup.players;
-        window.USER_BUS_ID = initialLineup.bus_id;
+
+        if (launch.isAttack) {
+            window.ATTACK_MATCH = scenePayload;
+            window.USER_TEAM_PLAYERS = null;
+            window.USER_BUS_ID = null;
+        } else {
+            window.ATTACK_MATCH = null;
+            window.USER_TEAM_PLAYERS = scenePayload.players;
+            window.USER_BUS_ID = scenePayload.bus_id;
+        }
 
         await new Promise((resolve, reject) => {
             const timeout = setTimeout(() => {
-                window.removeEventListener('busgame:ready', onReady);
+                removeListeners();
                 reject(new Error('Сцена не загрузилась вовремя'));
             }, 30000);
+
+            function removeListeners() {
+                window.removeEventListener('busgame:ready', onReady);
+                window.removeEventListener('busgame:error', onError);
+            }
+
             function onReady() {
                 clearTimeout(timeout);
+                removeListeners();
                 resolve();
             }
+            function onError(event) {
+                clearTimeout(timeout);
+                removeListeners();
+                reject(event.detail instanceof Error
+                    ? event.detail
+                    : new Error('Не удалось запустить сцену'));
+            }
+
             window.addEventListener('busgame:ready', onReady, { once: true });
+            window.addEventListener('busgame:error', onError, { once: true });
 
             try {
                 window.game = new Phaser.Game(createGameConfig());
             } catch (error) {
                 clearTimeout(timeout);
-                window.removeEventListener('busgame:ready', onReady);
+                removeListeners();
                 reject(error);
             }
         });

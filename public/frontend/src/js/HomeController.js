@@ -19,6 +19,7 @@ const POSITION_LABELS = {
 
 const IDENTITY_REVEAL_DELAY = 350;
 const PHOTO_LOAD_TIMEOUT = 5000;
+const MATCH_SEARCH_DELAY = 2000;
 const START_PACK_SIZE = 11;
 const ROSTER_GROUPS = [
     { key: 'Goalkeeper', title: 'Вратари', short: 'ВРТ' },
@@ -58,10 +59,19 @@ export class HomeController {
             roster: [],
             lineup: null,
             matchSearch: {
+                isVisible: false,
                 isSearching: false,
                 data: null,
                 error: '',
-                avatarFailed: false
+                avatarFailed: false,
+                playerAvatarFailed: false
+            },
+            matchHistory: {
+                isVisible: false,
+                isLoading: false,
+                role: 'attack',
+                matches: [],
+                error: ''
             },
             notice: {
                 type: '',
@@ -201,13 +211,33 @@ export class HomeController {
         return isLast ? 'Забрать игрока' : 'Следующий игрок';
     }
 
-    get matchSearchJson() {
-        if (!this.state.matchSearch.data) return '';
-        return JSON.stringify(this.state.matchSearch.data, null, 2);
-    }
-
     get matchOpponentInitials() {
         const username = this.state.matchSearch.data?.opponent?.username;
+        return this.getInitials(username);
+    }
+
+    get matchPlayerInitials() {
+        return this.getInitials(this.state.user?.username);
+    }
+
+    get matchHistorySummary() {
+        const matches = this.state.matchHistory.matches;
+        const sum = (field) => matches.reduce(
+            (total, match) => total + (
+                Number.isInteger(match[field]) ? match[field] : 0
+            ),
+            0
+        );
+
+        return {
+            matches: matches.length,
+            goals: sum('goals_scored'),
+            objectsDestroyed: sum('objects_destroyed'),
+            footballersDefeated: sum('footballers_defeated')
+        };
+    }
+
+    getInitials(username) {
         if (typeof username !== 'string') return 'AF';
 
         return username
@@ -308,18 +338,152 @@ export class HomeController {
         this.state.isRosterVisible = false;
     }
 
+    async openMatchHistory() {
+        this.state.matchHistory.isVisible = true;
+        await this.loadMatchHistory();
+    }
+
+    closeMatchHistory() {
+        this.state.matchHistory.isVisible = false;
+    }
+
+    async selectMatchHistoryRole(role) {
+        if (
+            !['attack', 'defense'].includes(role)
+            || role === this.state.matchHistory.role
+            || this.state.matchHistory.isLoading
+        ) {
+            return;
+        }
+
+        this.state.matchHistory.role = role;
+        this.state.matchHistory.matches = [];
+        this.state.matchHistory.error = '';
+        await this.loadMatchHistory();
+    }
+
+    async loadMatchHistory() {
+        if (this.state.matchHistory.isLoading) return;
+
+        const token = this.session.getToken();
+        this.state.matchHistory.isLoading = true;
+        this.state.matchHistory.error = '';
+
+        try {
+            const response = await this.matchesApi.getHistory(
+                token,
+                {
+                    limit: 10,
+                    role: this.state.matchHistory.role
+                }
+            );
+            this.state.matchHistory.matches = response.matches.map(
+                match => this.normalizeHistoryMatch(match)
+            );
+        } catch (error) {
+            if (this.handleUnauthorized(error)) return;
+
+            this.state.matchHistory.error = error.message
+                || 'Не удалось загрузить историю матчей.';
+        } finally {
+            this.state.matchHistory.isLoading = false;
+        }
+    }
+
+    normalizeHistoryMatch(match) {
+        const historyAt = match.completed_at || match.created_at;
+        const historyDate = new Date(historyAt);
+        const historyAtLabel = this.formatHistoryDate(historyDate);
+        const username = match.opponent?.username || 'Игрок';
+        const statusLabels = {
+            created: 'В процессе',
+            completed: 'Завершён',
+            expired: 'Истёк',
+            cancelled: 'Отменён'
+        };
+        const formatProgress = (current, initial) => (
+            Number.isInteger(current) && Number.isInteger(initial)
+                ? `${current} / ${initial}`
+                : '—'
+        );
+
+        return {
+            ...match,
+            opponent: {
+                username,
+                avatar_url: match.opponent?.avatar_url || null
+            },
+            avatarFailed: false,
+            opponentInitials: this.getInitials(username),
+            historyAt,
+            historyAtLabel,
+            statusLabel: statusLabels[match.status] || 'Неизвестно',
+            objectsProgressLabel: formatProgress(
+                match.objects_destroyed,
+                match.initial_objects
+            ),
+            footballersProgressLabel: formatProgress(
+                match.footballers_defeated,
+                match.initial_footballers
+            )
+        };
+    }
+
+    formatHistoryDate(date, now = new Date()) {
+        if (Number.isNaN(date.getTime())) return 'Дата неизвестна';
+
+        const startOfDay = (value) => new Date(
+            value.getFullYear(),
+            value.getMonth(),
+            value.getDate()
+        );
+        const daysAgo = Math.round(
+            (startOfDay(now) - startOfDay(date)) / 86_400_000
+        );
+        const time = new Intl.DateTimeFormat('ru-RU', {
+            hour: '2-digit',
+            minute: '2-digit'
+        }).format(date);
+
+        if (daysAgo === 0) return `Сегодня, ${time}`;
+        if (daysAgo === 1) return `Вчера, ${time}`;
+
+        const dateLabel = new Intl.DateTimeFormat('ru-RU', {
+            day: 'numeric',
+            month: 'short',
+            year: date.getFullYear() === now.getFullYear()
+                ? undefined
+                : 'numeric'
+        }).format(date);
+        return `${dateLabel}, ${time}`;
+    }
+
+    handleHistoryAvatarError(match) {
+        match.avatarFailed = true;
+    }
+
     async searchOpponent() {
         if (this.state.matchSearch.isSearching) return;
 
         const token = this.session.getToken();
+        this.state.matchSearch.isVisible = true;
         this.state.matchSearch.isSearching = true;
         this.state.matchSearch.data = null;
         this.state.matchSearch.error = '';
         this.state.matchSearch.avatarFailed = false;
+        this.state.matchSearch.playerAvatarFailed = false;
+        const searchDelay = new Promise(resolve => {
+            globalThis.setTimeout(resolve, MATCH_SEARCH_DELAY);
+        });
 
         try {
-            this.state.matchSearch.data = await this.matchesApi.search(token);
+            const [match] = await Promise.all([
+                this.matchesApi.search(token),
+                searchDelay
+            ]);
+            this.state.matchSearch.data = match;
         } catch (error) {
+            await searchDelay;
             if (this.handleUnauthorized(error)) return;
 
             this.state.matchSearch.error = error.message
@@ -329,8 +493,30 @@ export class HomeController {
         }
     }
 
+    closeMatchSearch() {
+        if (this.state.matchSearch.isSearching) return;
+        this.state.matchSearch.isVisible = false;
+    }
+
     handleOpponentAvatarError() {
         this.state.matchSearch.avatarFailed = true;
+    }
+
+    handleMatchPlayerAvatarError() {
+        this.state.matchSearch.playerAvatarFailed = true;
+    }
+
+    openAttackScene() {
+        const matchKey = this.state.matchSearch.data?.match_key;
+        if (!matchKey) return;
+
+        const query = new URLSearchParams({
+            scene: 'attack',
+            match_key: matchKey
+        });
+        this.location.assign(
+            `../game/bus_constructor/index.html?${query.toString()}`
+        );
     }
 
     logout() {
@@ -649,18 +835,34 @@ export class HomeController {
                 () => this.rewardProgressPercent
             ),
             rewardButtonLabel: this.vue.computed(() => this.rewardButtonLabel),
-            matchSearchJson: this.vue.computed(() => this.matchSearchJson),
             matchOpponentInitials: this.vue.computed(
                 () => this.matchOpponentInitials
             ),
+            matchPlayerInitials: this.vue.computed(
+                () => this.matchPlayerInitials
+            ),
+            matchHistorySummary: this.vue.computed(
+                () => this.matchHistorySummary
+            ),
             openRoster: this.openRoster.bind(this),
             closeRoster: this.closeRoster.bind(this),
+            openMatchHistory: this.openMatchHistory.bind(this),
+            closeMatchHistory: this.closeMatchHistory.bind(this),
+            loadMatchHistory: this.loadMatchHistory.bind(this),
+            selectMatchHistoryRole:
+                this.selectMatchHistoryRole.bind(this),
             logout: this.logout.bind(this),
             openChest: this.openChest.bind(this),
             showNextReward: this.showNextReward.bind(this),
             closeRewardReveal: this.closeRewardReveal.bind(this),
             searchOpponent: this.searchOpponent.bind(this),
+            closeMatchSearch: this.closeMatchSearch.bind(this),
+            openAttackScene: this.openAttackScene.bind(this),
             handleOpponentAvatarError: this.handleOpponentAvatarError.bind(this),
+            handleMatchPlayerAvatarError:
+                this.handleMatchPlayerAvatarError.bind(this),
+            handleHistoryAvatarError:
+                this.handleHistoryAvatarError.bind(this),
             handlePlayerImageError: this.handlePlayerImageError.bind(this),
             handleRewardImageLoad: this.handleRewardImageLoad.bind(this)
         };

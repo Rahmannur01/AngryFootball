@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import create_engine
@@ -9,7 +10,8 @@ from backend.database import Base
 from backend.modules.auth.models import UserDB
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import Bus, UserBus
-from backend.modules.matches import repository, service
+from backend.modules.matches import repository, rules, schemas, service
+from backend.modules.matches.models import Match, MatchShotStatus, MatchStatus
 from backend.modules.team.models import UserFootballer
 
 
@@ -117,6 +119,24 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
         assert owned.defense.bus_id == bus.id
         assert len(owned.defense.players) == 4
 
+        started_history = await service.get_match_history(
+            session,
+            attacker.id,
+        )
+        assert len(started_history.matches) == 1
+        started_match = started_history.matches[0]
+        assert started_match.match_key == created.match_key
+        assert started_match.status == MatchStatus.CREATED
+        assert started_match.completed_at is None
+        assert started_match.shots_count == 0
+        assert started_match.goals_scored == 0
+        assert started_match.initial_objects is None
+        assert started_match.objects_remaining is None
+        assert started_match.objects_destroyed is None
+        assert started_match.initial_footballers is None
+        assert started_match.footballers_remaining is None
+        assert started_match.footballers_defeated is None
+
         with pytest.raises(repository.MatchNotFoundError):
             await service.get_match(
                 session,
@@ -129,6 +149,282 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
                 session,
                 created.match_key,
                 stranger.id,
+            )
+
+        first_payload = schemas.MatchShotCreateRequest(
+            sequence=1,
+            goal_scored=False,
+            objects_remaining=12,
+            footballers_remaining=4,
+        )
+        with pytest.raises(service.MatchShotSequenceError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                first_payload,
+            )
+
+        initial_payload = schemas.MatchShotCreateRequest(
+            sequence=0,
+            goal_scored=False,
+            objects_remaining=15,
+            footballers_remaining=4,
+        )
+        initial_state = await service.record_match_shot(
+            session,
+            created.match_key,
+            attacker.id,
+            initial_payload,
+        )
+        assert initial_state.sequence == 0
+        assert initial_state.goal_scored is False
+        assert initial_state.status == MatchShotStatus.START
+        assert initial_state.match_status == MatchStatus.CREATED
+
+        with pytest.raises(service.MatchAlreadyStartedError):
+            await service.get_match(
+                session,
+                created.match_key,
+                attacker.id,
+            )
+
+        repeated_start = await service.record_match_shot(
+            session,
+            created.match_key,
+            attacker.id,
+            initial_payload,
+        )
+        assert repeated_start.id == initial_state.id
+
+        with pytest.raises(service.MatchShotConflictError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                schemas.MatchShotCreateRequest(
+                    sequence=0,
+                    goal_scored=False,
+                    objects_remaining=14,
+                    footballers_remaining=4,
+                ),
+            )
+
+        with pytest.raises(repository.MatchNotFoundError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                stranger.id,
+                initial_payload,
+            )
+
+        first_shot = await service.record_match_shot(
+            session,
+            created.match_key,
+            attacker.id,
+            first_payload,
+        )
+        assert first_shot.sequence == 1
+        assert first_shot.status == MatchShotStatus.SHOT
+        assert first_shot.match_status == MatchStatus.CREATED
+
+        repeated_shot = await service.record_match_shot(
+            session,
+            created.match_key,
+            attacker.id,
+            first_payload,
+        )
+        assert repeated_shot.id == first_shot.id
+
+        with pytest.raises(service.MatchShotConflictError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                schemas.MatchShotCreateRequest(
+                    sequence=1,
+                    goal_scored=True,
+                    objects_remaining=12,
+                    footballers_remaining=4,
+                ),
+            )
+
+        with pytest.raises(service.MatchShotSequenceError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                schemas.MatchShotCreateRequest(
+                    sequence=3,
+                    goal_scored=False,
+                    objects_remaining=10,
+                    footballers_remaining=3,
+                ),
+            )
+
+        with pytest.raises(service.MatchShotConflictError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                schemas.MatchShotCreateRequest(
+                    sequence=2,
+                    goal_scored=False,
+                    objects_remaining=13,
+                    footballers_remaining=4,
+                ),
+            )
+
+        with pytest.raises(repository.MatchNotFoundError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                stranger.id,
+                first_payload,
+            )
+
+        goal_payload = schemas.MatchShotCreateRequest(
+            sequence=2,
+            goal_scored=True,
+            objects_remaining=9,
+            footballers_remaining=3,
+        )
+        goal_shot = await service.record_match_shot(
+            session,
+            created.match_key,
+            attacker.id,
+            goal_payload,
+        )
+        assert goal_shot.status == MatchShotStatus.SHOT
+        assert goal_shot.match_status == MatchStatus.CREATED
+
+        partial_history = await service.get_match_history(
+            session,
+            attacker.id,
+        )
+        partial_match = partial_history.matches[0]
+        assert partial_match.status == MatchStatus.CREATED
+        assert partial_match.shots_count == 2
+        assert partial_match.goals_scored == 1
+        assert partial_match.initial_objects == 15
+        assert partial_match.objects_remaining == 9
+        assert partial_match.objects_destroyed == 6
+        assert partial_match.initial_footballers == 4
+        assert partial_match.footballers_remaining == 3
+        assert partial_match.footballers_defeated == 1
+
+        defense_history = await service.get_match_history(
+            session,
+            defender.id,
+            role=schemas.MatchHistoryRole.DEFENSE,
+        )
+        assert len(defense_history.matches) == 1
+        defense_match = defense_history.matches[0]
+        assert defense_match.match_key == created.match_key
+        assert defense_match.opponent.username == attacker.username
+        assert defense_match.shots_count == 2
+        assert defense_match.goals_scored == 1
+        assert defense_match.objects_destroyed == 6
+        assert defense_match.footballers_defeated == 1
+
+        repeated_goal = await service.record_match_shot(
+            session,
+            created.match_key,
+            attacker.id,
+            goal_payload,
+        )
+        assert repeated_goal.id == goal_shot.id
+        assert repeated_goal.status == MatchShotStatus.SHOT
+        assert repeated_goal.match_status == MatchStatus.CREATED
+
+        last_shot = goal_shot
+        for sequence in range(3, 11):
+            last_shot = await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                schemas.MatchShotCreateRequest(
+                    sequence=sequence,
+                    goal_scored=False,
+                    objects_remaining=9,
+                    footballers_remaining=3,
+                ),
+            )
+            expected_match_status = (
+                MatchStatus.COMPLETED
+                if sequence == 10
+                else MatchStatus.CREATED
+            )
+            assert last_shot.status == MatchShotStatus.SHOT
+            assert last_shot.match_status == expected_match_status
+
+        assert last_shot.sequence == 10
+
+        history = await service.get_match_history(
+            session,
+            attacker.id,
+        )
+        assert len(history.matches) == 1
+        history_match = history.matches[0]
+        assert history_match.match_key == created.match_key
+        assert history_match.status == MatchStatus.COMPLETED
+        assert history_match.opponent.username == defender.username
+        assert history_match.shots_count == 10
+        assert history_match.goals_scored == 1
+        assert history_match.initial_objects == 15
+        assert history_match.objects_remaining == 9
+        assert history_match.objects_destroyed == 6
+        assert history_match.initial_footballers == 4
+        assert history_match.footballers_remaining == 3
+        assert history_match.footballers_defeated == 1
+
+        newer_matches = [
+            Match(
+                attacker_id=attacker.id,
+                defender_id=defender.id,
+                defense_snapshot={"bus_id": bus.id, "players": []},
+                created_at=owned.expires_at + timedelta(minutes=index + 1),
+                expires_at=owned.expires_at + timedelta(hours=index + 1),
+            )
+            for index in range(rules.DEFAULT_MATCH_HISTORY_LIMIT)
+        ]
+        session.add_all(newer_matches)
+        await session.commit()
+
+        recent_history = await service.get_match_history(
+            session,
+            attacker.id,
+        )
+        assert len(recent_history.matches) == 10
+        assert [match.match_key for match in recent_history.matches] == [
+            match.match_key for match in reversed(newer_matches)
+        ]
+
+        stranger_history = await service.get_match_history(
+            session,
+            stranger.id,
+        )
+        assert stranger_history.matches == []
+
+        stranger_defense_history = await service.get_match_history(
+            session,
+            stranger.id,
+            role=schemas.MatchHistoryRole.DEFENSE,
+        )
+        assert stranger_defense_history.matches == []
+
+        with pytest.raises(repository.InvalidMatchDataError):
+            await service.get_match_history(
+                session,
+                attacker.id,
+                rules.MAX_MATCH_HISTORY_LIMIT + 1,
+            )
+
+        with pytest.raises(service.MatchUnavailableError):
+            await service.get_match(
+                session,
+                created.match_key,
+                attacker.id,
             )
     finally:
         sync_session.close()

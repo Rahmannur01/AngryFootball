@@ -53,79 +53,28 @@
             <section class="attack-test-panel" aria-labelledby="attack-test-title">
                 <div class="attack-test-panel__header">
                     <div>
-                        <p class="eyebrow">Тест механики</p>
                         <h2 id="attack-test-title">Поиск противника</h2>
                     </div>
-                    <button
-                        class="primary-button"
-                        type="button"
-                        :disabled="state.matchSearch.isSearching"
-                        @click="searchOpponent"
-                    >
-                        {{ state.matchSearch.isSearching
-                            ? 'Ищем…'
-                            : 'Найти противника' }}
-                    </button>
-                </div>
-
-                <p
-                    v-if="state.matchSearch.error"
-                    class="attack-test-panel__error"
-                    role="alert"
-                >
-                    {{ state.matchSearch.error }}
-                </p>
-
-                <div
-                    v-if="state.matchSearch.data"
-                    class="attack-test-panel__result"
-                    aria-live="polite"
-                >
-                    <div class="attack-test-panel__avatar">
-                        <img
-                            v-if="state.matchSearch.data.opponent.avatar_url
-                                && !state.matchSearch.avatarFailed"
-                            :src="state.matchSearch.data.opponent.avatar_url"
-                            :alt="`Аватар ${state.matchSearch.data.opponent.username}`"
-                            referrerpolicy="no-referrer"
-                            @error="handleOpponentAvatarError"
+                    <div class="attack-test-panel__actions">
+                        <button
+                            class="secondary-button"
+                            type="button"
+                            @click="openMatchHistory"
                         >
-                        <span v-else aria-hidden="true">
-                            {{ matchOpponentInitials }}
-                        </span>
-                    </div>
-                    <div class="attack-test-panel__opponent">
-                        <p class="eyebrow">Противник найден</p>
-                        <h3>{{ state.matchSearch.data.opponent.username }}</h3>
-                        <span
-                            v-if="!state.matchSearch.data.opponent.avatar_url
-                                || state.matchSearch.avatarFailed"
+                            История матчей
+                        </button>
+                        <button
+                            class="primary-button"
+                            type="button"
+                            :disabled="state.matchSearch.isSearching"
+                            @click="searchOpponent"
                         >
-                            Аватар не установлен
-                        </span>
-                        <small>
-                            Матч: {{ state.matchSearch.data.match_key }}
-                        </small>
+                            {{ state.matchSearch.isSearching
+                                ? 'Ищем…'
+                                : 'Найти противника' }}
+                        </button>
                     </div>
                 </div>
-
-                <details
-                    v-if="matchSearchJson"
-                    class="attack-test-panel__details"
-                >
-                    <summary>Показать JSON</summary>
-                    <pre
-                        class="attack-test-panel__json"
-                        aria-label="JSON найденного матча"
-                    ><code>{{ matchSearchJson }}</code></pre>
-                </details>
-
-                <p
-                    v-if="!state.matchSearch.data && !state.matchSearch.error"
-                    class="attack-test-panel__empty"
-                >
-                    Полученный JSON появится здесь.
-                </p>
             </section>
 
             <section class="primary-grid" aria-label="Игровые разделы">
@@ -382,6 +331,368 @@
                         </div>
                         <p v-else class="roster-group__empty">Пока нет игроков</p>
                     </section>
+                </div>
+            </article>
+        </div>
+
+        <div
+            v-if="state.matchSearch.isVisible"
+            class="match-search-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Поиск противника"
+        >
+            <section
+                class="match-search-card"
+                :class="{
+                    'match-search-card--searching': state.matchSearch.isSearching,
+                    'match-search-card--found': state.matchSearch.data
+                }"
+            >
+                <div
+                    v-if="state.matchSearch.isSearching"
+                    class="match-search-card__searching"
+                    aria-live="polite"
+                >
+                    <p class="eyebrow">Подбор соперника</p>
+                    <h2>Ищем противника…</h2>
+
+                    <div class="match-search-versus match-search-versus--searching">
+                        <article class="match-search-player">
+                            <div class="match-search-player__avatar">
+                                <img
+                                    v-if="state.user?.avatar_url
+                                        && !state.matchSearch.playerAvatarFailed"
+                                    :src="state.user.avatar_url"
+                                    :alt="`Аватар ${displayName}`"
+                                    referrerpolicy="no-referrer"
+                                    @error="handleMatchPlayerAvatarError"
+                                >
+                                <span v-else aria-hidden="true">
+                                    {{ matchPlayerInitials }}
+                                </span>
+                            </div>
+                            <span>Вы</span>
+                            <strong>{{ displayName }}</strong>
+                        </article>
+
+                        <div
+                            class="match-search-versus__mark match-search-versus__mark--searching"
+                            aria-label="против"
+                        >
+                            VS
+                        </div>
+
+                        <article class="match-search-player">
+                            <div class="match-search-candidates" aria-hidden="true">
+                                <span></span>
+                                <span></span>
+                                <span></span>
+                                <strong>?</strong>
+                            </div>
+                            <span>Подбираем</span>
+                            <strong>Соперник</strong>
+                        </article>
+                    </div>
+
+                    <p>Проверяем доступные команды и их защиту</p>
+                    <div class="match-search-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                    </div>
+                </div>
+
+                <div
+                    v-else-if="state.matchSearch.data"
+                    class="match-search-card__found"
+                    aria-live="polite"
+                >
+                    <p class="eyebrow">Противник найден</p>
+                    <h2>Приготовься к атаке</h2>
+
+                    <div class="match-search-versus">
+                        <article class="match-search-player">
+                            <div class="match-search-player__avatar">
+                                <img
+                                    v-if="state.user?.avatar_url
+                                        && !state.matchSearch.playerAvatarFailed"
+                                    :src="state.user.avatar_url"
+                                    :alt="`Аватар ${displayName}`"
+                                    referrerpolicy="no-referrer"
+                                    @error="handleMatchPlayerAvatarError"
+                                >
+                                <span v-else aria-hidden="true">
+                                    {{ matchPlayerInitials }}
+                                </span>
+                            </div>
+                            <span>Вы</span>
+                            <strong>{{ displayName }}</strong>
+                        </article>
+
+                        <div class="match-search-versus__mark" aria-label="против">
+                            VS
+                        </div>
+
+                        <article class="match-search-player">
+                            <div class="match-search-player__avatar">
+                                <img
+                                    v-if="state.matchSearch.data.opponent.avatar_url
+                                        && !state.matchSearch.avatarFailed"
+                                    :src="state.matchSearch.data.opponent.avatar_url"
+                                    :alt="`Аватар ${state.matchSearch.data.opponent.username}`"
+                                    referrerpolicy="no-referrer"
+                                    @error="handleOpponentAvatarError"
+                                >
+                                <span v-else aria-hidden="true">
+                                    {{ matchOpponentInitials }}
+                                </span>
+                            </div>
+                            <span>Противник</span>
+                            <strong>{{ state.matchSearch.data.opponent.username }}</strong>
+                        </article>
+                    </div>
+
+                    <button
+                        class="primary-button match-search-card__launch"
+                        type="button"
+                        @click="openAttackScene"
+                    >
+                        Начать атаку
+                    </button>
+                </div>
+
+                <div v-else class="match-search-card__error" role="alert">
+                    <p class="eyebrow">Поиск остановлен</p>
+                    <h2>Противник не найден</h2>
+                    <p>{{ state.matchSearch.error }}</p>
+                    <div class="match-search-card__error-actions">
+                        <button
+                            class="primary-button"
+                            type="button"
+                            @click="searchOpponent"
+                        >
+                            Повторить
+                        </button>
+                        <button
+                            class="secondary-button"
+                            type="button"
+                            @click="closeMatchSearch"
+                        >
+                            Закрыть
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div
+            v-if="state.matchHistory.isVisible"
+            class="match-history-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="match-history-title"
+            @click.self="closeMatchHistory"
+        >
+            <article class="match-history-dialog__panel">
+                <header class="match-history-dialog__header">
+                    <div>
+                        <p class="eyebrow">Последние 10 матчей</p>
+                        <h2 id="match-history-title">История матчей</h2>
+                    </div>
+                    <button
+                        class="match-history-dialog__close"
+                        type="button"
+                        aria-label="Закрыть историю матчей"
+                        @click="closeMatchHistory"
+                    >
+                        Закрыть
+                    </button>
+                </header>
+
+                <div
+                    class="match-history-tabs"
+                    role="tablist"
+                    aria-label="Роль в истории матчей"
+                >
+                    <button
+                        id="match-history-attack-tab"
+                        type="button"
+                        role="tab"
+                        :class="{
+                            'match-history-tabs__tab--active':
+                                state.matchHistory.role === 'attack'
+                        }"
+                        :aria-selected="state.matchHistory.role === 'attack'"
+                        aria-controls="match-history-panel"
+                        :disabled="state.matchHistory.isLoading"
+                        @click="selectMatchHistoryRole('attack')"
+                    >
+                        Мои атаки
+                    </button>
+                    <button
+                        id="match-history-defense-tab"
+                        type="button"
+                        role="tab"
+                        :class="{
+                            'match-history-tabs__tab--active':
+                                state.matchHistory.role === 'defense'
+                        }"
+                        :aria-selected="state.matchHistory.role === 'defense'"
+                        aria-controls="match-history-panel"
+                        :disabled="state.matchHistory.isLoading"
+                        @click="selectMatchHistoryRole('defense')"
+                    >
+                        Напали на меня
+                    </button>
+                </div>
+
+                <div
+                    id="match-history-panel"
+                    class="match-history-dialog__content"
+                    role="tabpanel"
+                    :aria-labelledby="state.matchHistory.role === 'attack'
+                        ? 'match-history-attack-tab'
+                        : 'match-history-defense-tab'"
+                >
+                    <div
+                        v-if="state.matchHistory.isLoading"
+                        class="match-history-state"
+                        aria-live="polite"
+                    >
+                        <span class="loading-ball" aria-hidden="true"></span>
+                        <span>Загружаем матчи…</span>
+                    </div>
+
+                    <div
+                        v-else-if="state.matchHistory.error"
+                        class="match-history-state match-history-state--error"
+                        role="alert"
+                    >
+                        <p>{{ state.matchHistory.error }}</p>
+                        <button type="button" @click="loadMatchHistory">
+                            Повторить
+                        </button>
+                    </div>
+
+                    <div
+                        v-else-if="!state.matchHistory.matches.length"
+                        class="match-history-state"
+                    >
+                        <strong>
+                            {{ state.matchHistory.role === 'attack'
+                                ? 'История атак пока пуста'
+                                : 'На вас пока не нападали' }}
+                        </strong>
+                        <span>
+                            {{ state.matchHistory.role === 'attack'
+                                ? 'Начатые атаки появятся здесь.'
+                                : 'Атаки других игроков появятся здесь.' }}
+                        </span>
+                    </div>
+
+                    <div v-else class="match-history-results">
+                        <dl
+                            class="match-history-summary"
+                            :aria-label="state.matchHistory.role === 'attack'
+                                ? 'Общая статистика моих атак'
+                                : 'Общая статистика нападений на меня'"
+                        >
+                            <div>
+                                <dt>Матчей</dt>
+                                <dd>{{ matchHistorySummary.matches }}</dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    {{ state.matchHistory.role === 'attack'
+                                        ? 'Голов'
+                                        : 'Пропущено голов' }}
+                                </dt>
+                                <dd>{{ matchHistorySummary.goals }}</dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    {{ state.matchHistory.role === 'attack'
+                                        ? 'Объектов уничтожено'
+                                        : 'Объектов потеряно' }}
+                                </dt>
+                                <dd>{{ matchHistorySummary.objectsDestroyed }}</dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    {{ state.matchHistory.role === 'attack'
+                                        ? 'Футболистов выбито'
+                                        : 'Футболистов потеряно' }}
+                                </dt>
+                                <dd>{{ matchHistorySummary.footballersDefeated }}</dd>
+                            </div>
+                        </dl>
+
+                        <div class="match-history-list">
+                            <article
+                                v-for="match in state.matchHistory.matches"
+                                :key="match.match_key"
+                                class="match-history-card"
+                                :class="`match-history-card--${match.status}`"
+                            >
+                                <header class="match-history-card__header">
+                                    <div class="match-history-card__avatar">
+                                        <img
+                                            v-if="match.opponent.avatar_url
+                                                && !match.avatarFailed"
+                                            :src="match.opponent.avatar_url"
+                                            :alt="`Аватар ${match.opponent.username}`"
+                                            loading="lazy"
+                                            decoding="async"
+                                            referrerpolicy="no-referrer"
+                                            @error="handleHistoryAvatarError(match)"
+                                        >
+                                        <span v-else aria-hidden="true">
+                                            {{ match.opponentInitials }}
+                                        </span>
+                                    </div>
+                                    <div class="match-history-card__identity">
+                                        <span>
+                                            {{ state.matchHistory.role === 'attack'
+                                                ? 'Противник'
+                                                : 'Нападавший' }}
+                                        </span>
+                                        <strong>{{ match.opponent.username }}</strong>
+                                        <time :datetime="match.historyAt">
+                                            {{ match.historyAtLabel }}
+                                        </time>
+                                    </div>
+                                    <span
+                                        class="match-history-card__status"
+                                        :class="`match-history-card__status--${match.status}`"
+                                    >
+                                        {{ match.statusLabel }}
+                                    </span>
+                                </header>
+
+                                <dl class="match-history-card__stats">
+                                    <div class="match-history-card__stat--goals">
+                                        <dt>
+                                            {{ state.matchHistory.role === 'attack'
+                                                ? 'Голы'
+                                                : 'Пропущено' }}
+                                        </dt>
+                                        <dd>{{ match.goals_scored }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Удары</dt>
+                                        <dd>{{ match.shots_count }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Объекты</dt>
+                                        <dd>{{ match.objectsProgressLabel }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Футболисты</dt>
+                                        <dd>{{ match.footballersProgressLabel }}</dd>
+                                    </div>
+                                </dl>
+                            </article>
+                        </div>
+                    </div>
                 </div>
             </article>
         </div>

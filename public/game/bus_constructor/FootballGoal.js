@@ -24,6 +24,22 @@ class FootballGoal {
             colliderCenterY - colliderLiftY - textureHeight / 2
         ) * scaleY;
 
+        // Vertical scoring sensor just behind the front goal post.
+        const sensorLeft = 170;
+        const sensorRight = 250;
+        const sensorTop = 75;
+        const sensorBottom = textureHeight;
+        this.goalLineOffsetX = (
+            sensorLeft - textureWidth * 0.62
+        ) * scaleX;
+        this.goalLineX = x + this.goalLineOffsetX;
+        this.sensorOffsetX = (
+            (sensorLeft + sensorRight) / 2 - textureWidth * 0.62
+        ) * scaleX;
+        this.sensorOffsetY = (
+            (sensorTop + sensorBottom) / 2 - textureHeight / 2
+        ) * scaleY;
+
         this.sprite = scene.matter.add.image(
             x + this.bodyOffsetX,
             y + this.bodyOffsetY,
@@ -76,6 +92,24 @@ class FootballGoal {
             )
             .setFlipX(false)
             .setFlipY(false);
+
+        this.sensor = scene.matter.add.rectangle(
+            x + this.sensorOffsetX,
+            y + this.sensorOffsetY,
+            (sensorRight - sensorLeft) * scaleX,
+            (sensorBottom - sensorTop) * scaleY,
+            {
+                label: 'FootballGoalSensor',
+                isStatic: true,
+                isSensor: true,
+                collisionFilter: {
+                    group: 0,
+                    category: 1,
+                    mask: 0xffffffff
+                }
+            }
+        );
+        this.sensor.dealsImpactDamage = false;
     }
 
     setPosition(x, y) {
@@ -83,10 +117,44 @@ class FootballGoal {
             x + this.bodyOffsetX,
             y + this.bodyOffsetY
         );
+        Phaser.Physics.Matter.Matter.Body.setPosition(this.sensor, {
+            x: x + this.sensorOffsetX,
+            y: y + this.sensorOffsetY
+        });
+        this.goalLineX = x + this.goalLineOffsetX;
         return this;
     }
 
+    hasBallCrossedLine(ballBody) {
+        const ballLeftEdge = ballBody?.bounds?.min?.x;
+        const ballTopEdge = ballBody?.bounds?.min?.y;
+        const ballCenterY = ballBody?.position?.y;
+        const horizontalVelocity = ballBody?.velocity?.x;
+        const sensorTopEdge = this.sensor?.bounds?.min?.y;
+        const sensorBottomEdge = this.sensor?.bounds?.max?.y;
+
+        const isMovingIntoGoal = Number.isFinite(horizontalVelocity) &&
+            horizontalVelocity > 0;
+        const isInsideGoalMouth = [
+            ballTopEdge,
+            ballCenterY,
+            sensorTopEdge,
+            sensorBottomEdge
+        ].every(Number.isFinite) &&
+            ballTopEdge >= sensorTopEdge &&
+            ballCenterY <= sensorBottomEdge;
+
+        return Number.isFinite(ballLeftEdge) &&
+            ballLeftEdge >= this.goalLineX &&
+            isMovingIntoGoal &&
+            isInsideGoalMouth;
+    }
+
     destroy() {
+        if (this.sensor) {
+            this.scene.matter.world.remove(this.sensor);
+            this.sensor = null;
+        }
         this.sprite.destroy();
     }
 }
