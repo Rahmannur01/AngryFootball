@@ -213,68 +213,10 @@ class GameApi {
         return this.validateUserBus(payload);
     }
 
-    async saveBus(busId) {
+    async saveLineupSlots(busId, players) {
         if (!Number.isInteger(busId) || busId <= 0) {
             throw new TypeError('Некорректный идентификатор автобуса');
         }
-
-        const payload = await this.request('/api/lineup/bus', {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ bus_id: busId })
-        });
-        this.validateUserBus(payload);
-
-        if (payload?.bus_id !== busId) {
-            throw new Error('Сервер вернул другой идентификатор автобуса');
-        }
-
-        return payload;
-    }
-
-    async setFootballerSlot(footballerId, slotId) {
-        if (!Number.isInteger(footballerId) || footballerId <= 0) {
-            throw new TypeError('Некорректный идентификатор футболиста');
-        }
-        if (!Number.isInteger(slotId) || slotId <= 0) {
-            throw new TypeError('Некорректный идентификатор места');
-        }
-
-        const payload = await this.request(
-            `/api/lineup/players/${footballerId}/slot`,
-            {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ slot_id: slotId })
-            }
-        );
-
-        if (
-            payload?.footballer_id !== footballerId ||
-            payload?.slot_id !== slotId
-        ) {
-            throw new Error('Сервер вернул другое место футболиста');
-        }
-
-        return payload;
-    }
-
-    async clearFootballerSlot(footballerId) {
-        if (!Number.isInteger(footballerId) || footballerId <= 0) {
-            throw new TypeError('Некорректный идентификатор футболиста');
-        }
-
-        await this.request(
-            `/api/lineup/players/${footballerId}/slot`,
-            { method: 'DELETE' }
-        );
-    }
-
-    async saveLineupSlots(players) {
         if (!Array.isArray(players)) {
             throw new TypeError('Расстановка должна быть массивом');
         }
@@ -284,11 +226,17 @@ class GameApi {
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ players })
+            body: JSON.stringify({ bus_id: busId, players })
         });
 
+        if (payload?.bus_id !== busId) {
+            throw new Error('Сервер сохранил другой автобус');
+        }
         if (!Array.isArray(payload?.players)) {
             throw new Error('Сервер вернул некорректную расстановку');
+        }
+        if (payload?.is_ready !== true) {
+            throw new Error('Сервер не подтвердил готовность состава');
         }
 
         const savedSlots = new Map(

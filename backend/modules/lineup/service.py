@@ -53,64 +53,17 @@ async def get_or_create_user_bus(
     )
 
 
-async def save_user_bus(
-    db: AsyncSession,
-    user_id: int,
-    bus_id: int,
-) -> UserBus:
-    """Save the selected bus and clear slots if its type changed."""
-
-    return await repository.upsert_user_bus(db, user_id, bus_id)
-
-
 async def replace_user_lineup_slots(
     db: AsyncSession,
     user_id: int,
+    bus_id: int,
     footballer_slots: Mapping[int, int],
-) -> list[UserFootballer]:
-    """Replace the complete saved placement of a user's footballers."""
+) -> tuple[UserBus, list[UserFootballer]]:
+    """Save the user's bus and complete footballer placement."""
 
     return await repository.replace_user_lineup_slots(
         db,
         user_id,
+        bus_id,
         footballer_slots,
     )
-
-
-async def set_user_footballer_slot(
-    db: AsyncSession,
-    user_id: int,
-    footballer_id: int,
-    slot_id: int,
-) -> UserFootballer:
-    """Assign one owned footballer to a bus slot."""
-
-    return await repository.set_user_footballer_slot(
-        db,
-        user_id,
-        footballer_id,
-        slot_id,
-    )
-
-
-async def clear_user_footballer_slot(
-    db: AsyncSession,
-    user_id: int,
-    footballer_id: int,
-) -> UserFootballer:
-    """Remove one owned footballer from its saved slot."""
-
-    return await repository.clear_user_footballer_slot(
-        db,
-        user_id,
-        footballer_id,
-    )
-
-
-async def clear_user_lineup_slots(
-    db: AsyncSession,
-    user_id: int,
-) -> int:
-    """Remove all owned footballers from their saved slots."""
-
-    return await repository.clear_user_lineup_slots(db, user_id)

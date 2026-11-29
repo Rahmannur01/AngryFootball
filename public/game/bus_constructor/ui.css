@@ -48,6 +48,63 @@ body {
     display: block;
 }
 
+.lineup-exit-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    padding:
+        max(16px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+    box-sizing: border-box;
+    background: rgba(4, 7, 12, 0.7);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-family: sans-serif;
+}
+
+.lineup-exit-overlay[hidden] {
+    display: none;
+}
+
+.lineup-exit-card {
+    width: min(520px, 92vw);
+    padding: clamp(20px, 5vh, 36px);
+    padding: clamp(20px, 5dvh, 36px);
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 195, 107, 0.42);
+    border-radius: clamp(18px, 4vh, 28px);
+    background: linear-gradient(145deg, #252933, #11141b);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    color: #fff;
+    text-align: center;
+}
+
+.lineup-exit-card h2 {
+    margin: 0;
+    font-size: clamp(23px, 5vh, 36px);
+    font-size: clamp(23px, 5dvh, 36px);
+}
+
+.lineup-exit-card__actions {
+    display: flex;
+    justify-content: center;
+    margin-top: clamp(18px, 4vh, 28px);
+    gap: clamp(8px, 2vh, 14px);
+}
+
+.lineup-exit-card__discard {
+    --button-top: #777d89;
+    --button-bottom: #4d525d;
+    --button-edge: #292d35;
+    --button-glow: rgba(120, 126, 140, 0.25);
+
+    color: #fff;
+}
+
 .match-result-overlay {
     position: absolute;
     inset: 0;
@@ -581,6 +638,26 @@ body {
 #random-lineup-btn {
     position: static;
     white-space: nowrap;
+}
+
+#top-right-buttons {
+    position: absolute;
+    top: var(--control-edge);
+    right: var(--control-edge);
+    z-index: 30;
+
+    display: flex;
+    align-items: center;
+    gap: var(--control-gap);
+}
+
+.game-button--save {
+    --button-top: #a5eb84;
+    --button-bottom: #65bd49;
+    --button-edge: #36752a;
+    --button-glow: rgba(117, 209, 84, 0.3);
+
+    color: #14250f;
 }
 
 .game-button--test {

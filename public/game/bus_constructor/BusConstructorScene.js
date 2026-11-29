@@ -32,7 +32,9 @@ class BusConstructorScene extends Phaser.Scene {
         this.busManager = null;
         this.busSceneUI = null;
         this.gameApi = new GameApi();
-        this.busChangePending = false;
+        this.lineupSavePending = false;
+        this.savedLineupFingerprint = null;
+        this.lineupDirty = false;
         this.teamPlayers = Array.isArray(window.USER_TEAM_PLAYERS)
             ? window.USER_TEAM_PLAYERS
             : [];
@@ -97,18 +99,10 @@ class BusConstructorScene extends Phaser.Scene {
         this.lineup = new LineupController(this, this.busSceneUI, {
             canEdit: () => (
                 !this.busTest?.active &&
-                !this.busChangePending
+                !this.lineupSavePending
             ),
             maxPlayers: BusConstructorScene.MAX_PLAYERS_COUNT,
-            savePlayerSlot: (footballerId, slotId) => (
-                this.gameApi.setFootballerSlot(footballerId, slotId)
-            ),
-            saveLineupSlots: players => (
-                this.gameApi.saveLineupSlots(players)
-            ),
-            clearPlayerSlot: footballerId => (
-                this.gameApi.clearFootballerSlot(footballerId)
-            )
+            onChange: () => this.refreshLineupState()
         });
         this.busSceneUI.onCardSelected = (
             type,
@@ -141,6 +135,7 @@ class BusConstructorScene extends Phaser.Scene {
             this.fieldPlayers,
             this.busManager.getObjects()
         );
+        this.markLineupSaved();
         this.footballGoal = new FootballGoal(this);
         this.busTest = new BusTestController(this, {
             lineup: this.lineup,
@@ -154,6 +149,10 @@ class BusConstructorScene extends Phaser.Scene {
             onStartTest: () => this.startBusTest(),
             onChangeBus: () => this.switchNextBus(),
             onRandomLineup: () => this.randomizeLineup(),
+            onSaveLineup: () => this.saveLineup(),
+            onRequestExit: () => this.requestExit(),
+            onSaveAndExit: () => this.saveAndExit(),
+            onExitWithoutSaving: () => this.navigateHome(),
             onExitTest: () => this.exitBusTest(),
             onRestartTest: () => this.restartBusTest()
         });
@@ -186,33 +185,20 @@ class BusConstructorScene extends Phaser.Scene {
 
         this.focusCameraOnBus();
     }
-    async switchNextBus() {
+    switchNextBus() {
         if (
             this.busTest.active ||
-            this.busChangePending ||
+            this.lineupSavePending ||
             this.lineup?.isBusy
         ) return false;
 
         const nextKey = this.busManager.getNextKey();
-        const nextBusId = this.busManager.getId(nextKey);
 
-        this.busChangePending = true;
-        this.busSceneUI.setBusChangePending(true);
-
-        try {
-            await this.gameApi.saveBus(nextBusId);
-
-            this.lineup?.clearPlayers(true);
-            this.busManager.load(nextKey);
-            this.focusCameraOnBus();
-            return true;
-        } catch (error) {
-            console.error('Не удалось сменить автобус:', error);
-            return false;
-        } finally {
-            this.busChangePending = false;
-            this.busSceneUI.setBusChangePending(false);
-        }
+        this.lineup?.clearPlayers(true);
+        this.busManager.load(nextKey);
+        this.focusCameraOnBus();
+        this.refreshLineupState();
+        return true;
     }
 
     switchPreviousBus() {
@@ -236,6 +222,106 @@ class BusConstructorScene extends Phaser.Scene {
             this.busManager.getObjects(),
             this.fieldPlayers
         );
+    }
+
+    getLineupFingerprint() {
+        const busId = this.busManager?.getCurrentId() ?? null;
+        const players = (this.lineup?.getPlayers() || [])
+            .map(({ footballerId, slotId }) => [footballerId, slotId])
+            .sort((left, right) => left[0] - right[0]);
+
+        return JSON.stringify({ busId, players });
+    }
+
+    refreshLineupState() {
+        const fingerprint = this.getLineupFingerprint();
+        this.lineupDirty =
+            this.savedLineupFingerprint !== null &&
+            fingerprint !== this.savedLineupFingerprint;
+        this.updateSaveLineupButton();
+    }
+
+    markLineupSaved() {
+        this.savedLineupFingerprint = this.getLineupFingerprint();
+        this.lineupDirty = false;
+        this.updateSaveLineupButton();
+    }
+
+    updateSaveLineupButton() {
+        const available =
+            this.lineup?.count === BusConstructorScene.MAX_PLAYERS_COUNT &&
+            this.lineupDirty &&
+            !this.lineupSavePending;
+        this.busSceneUI?.setSaveLineupAvailable(available);
+    }
+
+    requestExit() {
+        if (this.lineupSavePending) return false;
+
+        const shouldConfirm =
+            !this.busTest?.active &&
+            this.lineupDirty &&
+            this.lineup?.count === BusConstructorScene.MAX_PLAYERS_COUNT;
+
+        if (shouldConfirm) {
+            this.busSceneUI.showLineupExitConfirmation();
+            return false;
+        }
+
+        this.navigateHome();
+        return true;
+    }
+
+    navigateHome() {
+        window.location.assign(this.busSceneUI.homeButton.href);
+    }
+
+    async saveAndExit() {
+        this.busSceneUI.setLineupExitPending(true);
+        const saved = await this.saveLineup();
+
+        if (saved) {
+            this.navigateHome();
+            return true;
+        }
+
+        this.busSceneUI.setLineupExitPending(false);
+        return false;
+    }
+
+    async saveLineup() {
+        if (
+            this.busTest?.active ||
+            this.lineupSavePending ||
+            this.lineup?.count !== BusConstructorScene.MAX_PLAYERS_COUNT
+        ) return false;
+
+        const busId = this.busManager.getCurrentId();
+        if (!Number.isInteger(busId) || busId <= 0) return false;
+
+        const players = this.lineup.getPlayers().map(({
+            footballerId,
+            slotId
+        }) => ({
+            footballer_id: footballerId,
+            slot_id: slotId
+        }));
+
+        this.lineupSavePending = true;
+        this.busSceneUI.setSaveLineupPending(true);
+
+        try {
+            await this.gameApi.saveLineupSlots(busId, players);
+            this.markLineupSaved();
+            return true;
+        } catch (error) {
+            console.error('Не удалось сохранить состав:', error);
+            return false;
+        } finally {
+            this.lineupSavePending = false;
+            this.busSceneUI.setSaveLineupPending(false);
+            this.updateSaveLineupButton();
+        }
     }
     focusCameraOnBus() {
         const bus = this.busManager.getObjects()?.Karkas;
@@ -282,6 +368,7 @@ class BusConstructorScene extends Phaser.Scene {
     }
 
     startBusTest() {
+        if (this.lineupSavePending) return false;
         return this.busTest.start();
     }
 

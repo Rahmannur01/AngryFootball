@@ -33,6 +33,9 @@ class AsyncSessionAdapter:
     async def execute(self, statement):
         return self.session.execute(statement)
 
+    async def scalar(self, statement):
+        return self.session.scalar(statement)
+
     async def flush(self) -> None:
         self.session.flush()
 
@@ -46,11 +49,11 @@ class AsyncSessionAdapter:
         self.session.refresh(instance)
 
 
-def test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
-    asyncio.run(_test_match_freezes_current_partial_lineup_and_checks_owner())
+def test_match_freezes_complete_lineup_and_checks_owner() -> None:
+    asyncio.run(_test_match_freezes_complete_lineup_and_checks_owner())
 
 
-async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
+async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     sync_session = Session(engine, expire_on_commit=False)
@@ -64,15 +67,24 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
         session.add_all([attacker, defender, stranger, bus])
         await session.flush()
 
+        attacker_bus = UserBus(
+            user_id=attacker.id,
+            bus_id=bus.id,
+            is_lineup_ready=False,
+        )
         session.add_all(
             [
-                UserBus(user_id=attacker.id, bus_id=bus.id),
-                UserBus(user_id=defender.id, bus_id=bus.id),
+                attacker_bus,
+                UserBus(
+                    user_id=defender.id,
+                    bus_id=bus.id,
+                    is_lineup_ready=True,
+                ),
             ]
         )
 
         placed_players = []
-        for index in range(4):
+        for index in range(10):
             footballer = Footballer(
                 api_football_id=10_000 + index,
                 name_en=f"Player {index}",
@@ -92,6 +104,11 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
             )
             session.add(placed)
             placed_players.append(placed)
+        await session.commit()
+
+        with pytest.raises(service.LineupNotReadyError):
+            await service.search_match(session, attacker.id)
+        attacker_bus.is_lineup_ready = True
         await session.commit()
 
         defender.disabled = True
@@ -117,7 +134,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
         assert owned.match_key == created.match_key
         assert owned.opponent.username == defender.username
         assert owned.defense.bus_id == bus.id
-        assert len(owned.defense.players) == 4
+        assert len(owned.defense.players) == 10
 
         started_history = await service.get_match_history(
             session,
@@ -155,7 +172,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
             sequence=1,
             goal_scored=False,
             objects_remaining=12,
-            footballers_remaining=4,
+            footballers_remaining=10,
         )
         with pytest.raises(service.MatchShotSequenceError):
             await service.record_match_shot(
@@ -169,7 +186,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
             sequence=0,
             goal_scored=False,
             objects_remaining=15,
-            footballers_remaining=4,
+            footballers_remaining=10,
         )
         initial_state = await service.record_match_shot(
             session,
@@ -206,7 +223,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
                     sequence=0,
                     goal_scored=False,
                     objects_remaining=14,
-                    footballers_remaining=4,
+                    footballers_remaining=10,
                 ),
             )
 
@@ -245,7 +262,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
                     sequence=1,
                     goal_scored=True,
                     objects_remaining=12,
-                    footballers_remaining=4,
+                    footballers_remaining=10,
                 ),
             )
 
@@ -258,7 +275,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
                     sequence=3,
                     goal_scored=False,
                     objects_remaining=10,
-                    footballers_remaining=3,
+                    footballers_remaining=9,
                 ),
             )
 
@@ -271,7 +288,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
                     sequence=2,
                     goal_scored=False,
                     objects_remaining=13,
-                    footballers_remaining=4,
+                    footballers_remaining=10,
                 ),
             )
 
@@ -287,7 +304,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
             sequence=2,
             goal_scored=True,
             objects_remaining=9,
-            footballers_remaining=3,
+            footballers_remaining=9,
         )
         goal_shot = await service.record_match_shot(
             session,
@@ -309,8 +326,8 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
         assert partial_match.initial_objects == 15
         assert partial_match.objects_remaining == 9
         assert partial_match.objects_destroyed == 6
-        assert partial_match.initial_footballers == 4
-        assert partial_match.footballers_remaining == 3
+        assert partial_match.initial_footballers == 10
+        assert partial_match.footballers_remaining == 9
         assert partial_match.footballers_defeated == 1
 
         defense_history = await service.get_match_history(
@@ -347,7 +364,7 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
                     sequence=sequence,
                     goal_scored=False,
                     objects_remaining=9,
-                    footballers_remaining=3,
+                    footballers_remaining=9,
                 ),
             )
             expected_match_status = (
@@ -374,8 +391,8 @@ async def _test_match_freezes_current_partial_lineup_and_checks_owner() -> None:
         assert history_match.initial_objects == 15
         assert history_match.objects_remaining == 9
         assert history_match.objects_destroyed == 6
-        assert history_match.initial_footballers == 4
-        assert history_match.footballers_remaining == 3
+        assert history_match.initial_footballers == 10
+        assert history_match.footballers_remaining == 9
         assert history_match.footballers_defeated == 1
 
         newer_matches = [

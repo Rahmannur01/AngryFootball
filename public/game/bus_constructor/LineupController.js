@@ -2,17 +2,13 @@ class LineupController {
     constructor(scene, ui, {
         canEdit = () => true,
         maxPlayers = 10,
-        savePlayerSlot = async () => {},
-        saveLineupSlots = async () => {},
-        clearPlayerSlot = async () => {}
+        onChange = () => {}
     } = {}) {
         this.scene = scene;
         this.ui = ui;
         this.canEdit = canEdit;
         this.maxPlayers = maxPlayers;
-        this.savePlayerSlot = savePlayerSlot;
-        this.saveLineupSlots = saveLineupSlots;
-        this.clearPlayerSlot = clearPlayerSlot;
+        this.onChange = onChange;
         this.players = [];
         this.selectedSeat = null;
         this.selectedPlayer = null;
@@ -78,7 +74,7 @@ class LineupController {
         return this.placePendingSelection();
     }
 
-    async placePendingSelection() {
+    placePendingSelection() {
         const seat = this.selectedSeat;
         const selectedPlayer = this.selectedPlayer;
 
@@ -99,24 +95,12 @@ class LineupController {
             return false;
         }
 
-        this.placementPending = true;
-        try {
-            await this.savePlayerSlot(
-                placement.footballerId,
-                placement.slotId
-            );
-            const entry = this.placePlayer(placement);
-            if (!entry) return false;
+        const entry = this.placePlayer(placement);
+        if (!entry) return false;
 
-            this.clearSeatSelection();
-            this.selectedPlayer = null;
-            return true;
-        } catch (error) {
-            console.error('Не удалось сохранить место футболиста:', error);
-            return false;
-        } finally {
-            this.placementPending = false;
-        }
+        this.clearSeatSelection();
+        this.selectedPlayer = null;
+        return true;
     }
 
     canPlacePlayer({ seatName, slotId, cardId, footballerId }) {
@@ -168,35 +152,31 @@ class LineupController {
             sprite.on('pointerdown', () => this.returnPlayer(entry));
         });
         this.ui.markCardUsed(cardId);
+        this.onChange(this.count);
         return entry;
     }
 
-    async returnPlayer(entry) {
+    returnPlayer(entry) {
         if (!this.canEdit() || this.placementPending) return false;
         const index = this.players.indexOf(entry);
         if (index === -1) return false;
 
-        this.placementPending = true;
-        try {
-            await this.clearPlayerSlot(entry.footballerId);
-            this.ui.restoreCard(entry.cardId, entry.type);
-            entry.seatButton.setVisible(true);
-            entry.seatButton.setInteractive();
-            this.players.splice(index, 1);
-            entry.player.destroy();
-            return true;
-        } catch (error) {
-            console.error('Не удалось убрать футболиста:', error);
-            return false;
-        } finally {
-            this.placementPending = false;
-        }
+        this.ui.restoreCard(entry.cardId, entry.type);
+        entry.seatButton.setVisible(true);
+        entry.seatButton.setInteractive();
+        this.players.splice(index, 1);
+        entry.player.destroy();
+        this.onChange(this.count);
+        return true;
     }
 
     // Здоровье и эффекты остаются в сцене до следующего этапа разделения.
     removeDestroyedPlayer(entry) {
         const index = this.players.indexOf(entry);
-        if (index !== -1) this.players.splice(index, 1);
+        if (index !== -1) {
+            this.players.splice(index, 1);
+            this.onChange(this.count);
+        }
     }
 
     snapshot() {
@@ -291,7 +271,7 @@ class LineupController {
         this.players.forEach(({ player }) => player.setShaderEnabled(enabled));
     }
 
-    async randomize(objects, footballers) {
+    randomize(objects, footballers) {
         if (!this.canEdit() || this.placementPending) return false;
 
         const seats = Object.entries(objects || {})
@@ -329,30 +309,10 @@ class LineupController {
             });
         }
 
-        const requestPlayers = placements.map(({
-            footballerId,
-            slotId
-        }) => ({
-            footballer_id: footballerId,
-            slot_id: slotId
-        }));
-
-        this.placementPending = true;
-        this.ui.setRandomLineupPending(true);
-        try {
-            await this.saveLineupSlots(requestPlayers);
-
-            this.clearPlayers();
-            this.ui.reloadPortraits();
-            placements.forEach(placement => this.placePlayer(placement));
-            return true;
-        } catch (error) {
-            console.error('Не удалось сохранить случайный состав:', error);
-            return false;
-        } finally {
-            this.placementPending = false;
-            this.ui.setRandomLineupPending(false);
-        }
+        this.clearPlayers();
+        this.ui.reloadPortraits();
+        placements.forEach(placement => this.placePlayer(placement));
+        return true;
     }
 
     clearPlayers(reloadPortraits = false) {
@@ -368,6 +328,7 @@ class LineupController {
         });
         this.players = [];
         if (reloadPortraits) this.ui.reloadPortraits();
+        this.onChange(this.count);
     }
 
     destroy() {

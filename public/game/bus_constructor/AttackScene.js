@@ -286,6 +286,7 @@ class AttackScene extends Phaser.Scene {
         this.ui.testBusButton.hidden = true;
         this.ui.changeBusButton.hidden = true;
         this.ui.randomLineupButton.hidden = true;
+        this.ui.saveLineupButton.hidden = true;
         this.ui.exitTestButton.hidden = true;
         this.ui.restartTestButton.hidden = true;
     }

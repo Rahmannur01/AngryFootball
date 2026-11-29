@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased
 
 from backend.core.logging import logger
 from backend.modules.auth.models import UserDB
+from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import UserBus
 from backend.modules.matches import rules
 from backend.modules.matches.models import (
@@ -60,6 +61,7 @@ class DefenseSourcePlayer:
     footballer_id: int
     character_type_id: int | None
     slot_id: int
+    position: str | None
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,7 @@ async def get_current_defense(
             UserFootballer.footballer_id,
             UserFootballer.character_type_id,
             UserFootballer.slot_id,
+            Footballer.position,
         )
         .outerjoin(
             UserFootballer,
@@ -137,6 +140,10 @@ async def get_current_defense(
                 UserFootballer.user_id == UserBus.user_id,
                 UserFootballer.slot_id.is_not(None),
             ),
+        )
+        .outerjoin(
+            Footballer,
+            Footballer.id == UserFootballer.footballer_id,
         )
         .where(UserBus.user_id == user_id)
         .order_by(UserFootballer.slot_id)
@@ -166,11 +173,39 @@ async def get_current_defense(
             footballer_id=row.footballer_id,
             character_type_id=row.character_type_id,
             slot_id=row.slot_id,
+            position=row.position,
         )
         for row in rows
         if row.footballer_id is not None and row.slot_id is not None
     ]
     return bus_id, players
+
+
+async def is_user_lineup_ready(
+    db: AsyncSession,
+    user_id: int,
+) -> bool:
+    """Return the persisted readiness of a user's saved construction."""
+
+    _validate_positive_id(user_id, "user_id")
+    statement = select(UserBus.is_lineup_ready).where(
+        UserBus.user_id == user_id
+    )
+
+    try:
+        return bool(await db.scalar(statement))
+    except SQLAlchemyError as error:
+        await db.rollback()
+        logger.exception(
+            "Lineup readiness read failed",
+            extra={
+                "event": "matchmaking.lineup_readiness_failed",
+                "user_id": user_id,
+            },
+        )
+        raise DefenseReadError(
+            "Не удалось проверить готовность состава"
+        ) from error
 
 
 async def find_defense_candidates(
@@ -200,6 +235,7 @@ async def find_defense_candidates(
         .where(
             UserDB.id != attacker_id,
             UserDB.disabled.is_(False),
+            UserBus.is_lineup_ready.is_(True),
         )
     )
 

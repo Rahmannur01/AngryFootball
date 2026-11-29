@@ -121,7 +121,7 @@ async def get_lineup_summary(
         bus_id=user_bus.bus_id,
         placed_players=placed_players,
         required_players=required_players,
-        is_ready=placed_players == required_players,
+        is_ready=user_bus.is_lineup_ready,
     )
 
 
@@ -158,40 +158,6 @@ async def get_bus(
 
 
 @router.put(
-    "/bus",
-    response_model=lineup_schemas.UserBusResponse,
-)
-async def save_bus(
-    db: DBSession,
-    payload: lineup_schemas.BusUpsertRequest,
-    current_user: CurrentUser,
-) -> lineup_schemas.UserBusResponse:
-    try:
-        user_bus = await lineup_service.save_user_bus(
-            db,
-            current_user.id,
-            payload.bus_id,
-        )
-    except repository.InvalidUserBusDataError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(error),
-        ) from error
-    except repository.BusNotFoundError as error:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error),
-        ) from error
-    except repository.UserBusRepositoryError as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Не удалось сохранить автобус пользователя.",
-        ) from error
-
-    return lineup_schemas.UserBusResponse.model_validate(user_bus)
-
-
-@router.put(
     "/slots",
     response_model=lineup_schemas.LineupSlotsResponse,
 )
@@ -206,10 +172,13 @@ async def replace_lineup_slots(
     }
 
     try:
-        footballers = await lineup_service.replace_user_lineup_slots(
-            db,
-            current_user.id,
-            footballer_slots,
+        user_bus, footballers = (
+            await lineup_service.replace_user_lineup_slots(
+                db,
+                current_user.id,
+                payload.bus_id,
+                footballer_slots,
+            )
         )
     except repository.InvalidLineupDataError as error:
         raise HTTPException(
@@ -217,6 +186,11 @@ async def replace_lineup_slots(
             detail=str(error),
         ) from error
     except repository.FootballerNotOwnedError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except repository.BusNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(error),
@@ -228,105 +202,10 @@ async def replace_lineup_slots(
         ) from error
 
     return lineup_schemas.LineupSlotsResponse(
+        bus_id=user_bus.bus_id,
+        is_ready=user_bus.is_lineup_ready,
         players=[
             lineup_schemas.FootballerSlot.model_validate(footballer)
             for footballer in footballers
         ]
-    )
-
-
-@router.put(
-    "/players/{footballer_id}/slot",
-    response_model=lineup_schemas.FootballerSlot,
-)
-async def set_footballer_slot(
-    footballer_id: int,
-    db: DBSession,
-    payload: lineup_schemas.SetFootballerSlotRequest,
-    current_user: CurrentUser,
-) -> lineup_schemas.FootballerSlot:
-    try:
-        footballer = await lineup_service.set_user_footballer_slot(
-            db,
-            current_user.id,
-            footballer_id,
-            payload.slot_id,
-        )
-    except repository.InvalidLineupDataError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(error),
-        ) from error
-    except repository.FootballerNotOwnedError as error:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error),
-        ) from error
-    except repository.LineupRepositoryError as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Не удалось сохранить место футболиста.",
-        ) from error
-
-    return lineup_schemas.FootballerSlot.model_validate(footballer)
-
-
-@router.delete(
-    "/players/{footballer_id}/slot",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def clear_footballer_slot(
-    footballer_id: int,
-    db: DBSession,
-    current_user: CurrentUser,
-) -> None:
-    try:
-        await lineup_service.clear_user_footballer_slot(
-            db,
-            current_user.id,
-            footballer_id,
-        )
-    except repository.InvalidLineupDataError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(error),
-        ) from error
-    except repository.FootballerNotOwnedError as error:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error),
-        ) from error
-    except repository.LineupRepositoryError as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Не удалось убрать футболиста из автобуса.",
-        ) from error
-
-
-@router.delete(
-    "/slots",
-    response_model=lineup_schemas.ClearLineupSlotsResponse,
-)
-async def clear_lineup_slots(
-    db: DBSession,
-    current_user: CurrentUser,
-) -> lineup_schemas.ClearLineupSlotsResponse:
-    try:
-        removed_count = await lineup_service.clear_user_lineup_slots(
-            db,
-            current_user.id,
-        )
-    except repository.InvalidLineupDataError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(error),
-        ) from error
-    except repository.LineupRepositoryError as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Не удалось очистить расстановку футболистов.",
-        ) from error
-
-    return lineup_schemas.ClearLineupSlotsResponse(
-        removed_count=removed_count,
     )

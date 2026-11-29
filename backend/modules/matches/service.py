@@ -25,6 +25,10 @@ class OpponentNotFoundError(MatchServiceError):
     """Raised when no eligible opponent can be selected."""
 
 
+class LineupNotReadyError(MatchServiceError):
+    """Raised when the attacker has not saved a complete lineup."""
+
+
 class MatchExpiredError(MatchServiceError):
     """Raised when a match can no longer be started."""
 
@@ -176,6 +180,27 @@ async def _snapshot_candidate(
         )
         return None
 
+    if (
+        len(players) != rules.MAX_DEFENSE_PLAYER_COUNT
+        or any(
+            player.character_type_id is None
+            or player.character_type_id <= 0
+            or player.position == "Goalkeeper"
+            for player in players
+        )
+    ):
+        logger.warning(
+            "Matchmaking candidate skipped",
+            extra={
+                "event": "matchmaking.candidate_skipped",
+                "defender_id": candidate.user_id,
+                "bus_id": bus_id,
+                "player_count": len(players),
+                "reason": "incomplete_current_construction",
+            },
+        )
+        return None
+
     try:
         return schemas.DefenseSnapshot(
             bus_id=bus_id,
@@ -215,6 +240,18 @@ async def search_match(
             "attacker_id": attacker_id,
         },
     )
+    if not await repository.is_user_lineup_ready(db, attacker_id):
+        logger.info(
+            "Matchmaking rejected for incomplete lineup",
+            extra={
+                "event": "matchmaking.lineup_not_ready",
+                "attacker_id": attacker_id,
+            },
+        )
+        raise LineupNotReadyError(
+            "Сначала сохраните полный состав из 10 футболистов"
+        )
+
     candidates = await repository.find_defense_candidates(
         db,
         attacker_id,

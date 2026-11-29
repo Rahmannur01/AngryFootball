@@ -13,12 +13,6 @@ from backend.modules.lineup import rules
 from backend.modules.catalog.schemas import Footballer
 
 
-class BusUpsertRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    bus_id: PositiveInt
-
-
 class BusResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -76,7 +70,9 @@ class FootballerSlot(BaseModel):
 class ReplaceLineupSlotsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    bus_id: PositiveInt
     players: list[FootballerSlot] = Field(
+        min_length=rules.MAX_LINEUP_SIZE,
         max_length=rules.MAX_LINEUP_SIZE,
     )
 
@@ -100,18 +96,7 @@ class ReplaceLineupSlotsRequest(BaseModel):
         return self
 
 
-class SetFootballerSlotRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    slot_id: int = Field(
-        ge=rules.MIN_SLOT_ID,
-        le=rules.MAX_SLOT_ID,
-    )
-
-
 class LineupSlotsResponse(BaseModel):
+    bus_id: PositiveInt
+    is_ready: bool
     players: list[FootballerSlot]
-
-
-class ClearLineupSlotsResponse(BaseModel):
-    removed_count: int = Field(ge=0)

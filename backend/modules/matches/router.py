@@ -31,6 +31,11 @@ async def search_match(
 ) -> schemas.MatchCreatedResponse:
     try:
         return await service.search_match(db, current_user.id)
+    except service.LineupNotReadyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
     except service.OpponentNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

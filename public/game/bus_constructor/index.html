@@ -68,6 +68,13 @@
                 </div>
             </div>
 
+            <div id="top-right-buttons">
+                <button id="save-lineup-btn" class="game-button game-button--save" type="button"
+                    aria-label="Сохранить состав" title="Сохранить состав" disabled>
+                    Сохранить
+                </button>
+            </div>
+
             <div id="test-hud">
                 <div id="shot-types-panel" hidden>
                     <button class="shot-type-btn selected" type="button" data-shot-type="normal"
@@ -131,6 +138,27 @@
                 <div class="player-card">
                     <div class="player-photo"></div>
                 </div>
+            </div>
+
+            <div
+                id="lineup-exit-overlay"
+                class="lineup-exit-overlay"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="lineup-exit-title"
+                hidden
+            >
+                <section class="lineup-exit-card">
+                    <h2 id="lineup-exit-title">Сохранить изменения?</h2>
+                    <div class="lineup-exit-card__actions">
+                        <button id="lineup-save-exit-btn" class="game-button game-button--save" type="button">
+                            Сохранить и выйти
+                        </button>
+                        <button id="lineup-exit-without-save-btn" class="game-button lineup-exit-card__discard" type="button">
+                            Выйти без сохранения
+                        </button>
+                    </div>
+                </section>
             </div>
 
             <div

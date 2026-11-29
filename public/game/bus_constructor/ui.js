@@ -45,8 +45,20 @@ class BusSceneUI {
         this.testBusButton = document.getElementById('test-bus-btn');
         this.changeBusButton = document.getElementById('change-bus-btn');
         this.randomLineupButton = document.getElementById('random-lineup-btn');
+        this.saveLineupButton = document.getElementById('save-lineup-btn');
+        this.homeButton = document.getElementById('home-btn');
         this.exitTestButton = document.getElementById('exit-test-btn');
         this.restartTestButton = document.getElementById('restart-test-btn');
+        this.lineupExitOverlay = document.getElementById(
+            'lineup-exit-overlay'
+        );
+        this.lineupSaveExitButton = document.getElementById(
+            'lineup-save-exit-btn'
+        );
+        this.lineupExitWithoutSaveButton = document.getElementById(
+            'lineup-exit-without-save-btn'
+        );
+        this.lineupExitPending = false;
         this.matchCountersElement = document.getElementById('match-counters');
         this.goalsCounterContainer = document.getElementById('goals-counter');
         this.shootUsedCounterElement = document.getElementById('shots-count');
@@ -77,8 +89,38 @@ class BusSceneUI {
         this.testBusButton.onclick = () => this.actionHandlers.onStartTest?.();
         this.changeBusButton.onclick = () => this.actionHandlers.onChangeBus?.();
         this.randomLineupButton.onclick = () => this.actionHandlers.onRandomLineup?.();
+        this.saveLineupButton.onclick = () => this.actionHandlers.onSaveLineup?.();
+        this.homeButton.onclick = (event) => {
+            if (!this.actionHandlers.onRequestExit) return;
+            event.preventDefault();
+            this.actionHandlers.onRequestExit();
+        };
         this.exitTestButton.onclick = () => this.actionHandlers.onExitTest?.();
         this.restartTestButton.onclick = () => this.actionHandlers.onRestartTest?.();
+        this.lineupSaveExitButton.onclick = () => (
+            this.actionHandlers.onSaveAndExit?.()
+        );
+        this.lineupExitWithoutSaveButton.onclick = () => (
+            this.actionHandlers.onExitWithoutSaving?.()
+        );
+        this.lineupExitOverlay.onclick = (event) => {
+            if (
+                event.target === this.lineupExitOverlay &&
+                !this.lineupExitPending
+            ) {
+                this.hideLineupExitConfirmation();
+            }
+        };
+        this.lineupExitKeyHandler = (event) => {
+            if (
+                event.key === 'Escape' &&
+                !this.lineupExitOverlay.hidden &&
+                !this.lineupExitPending
+            ) {
+                this.hideLineupExitConfirmation();
+            }
+        };
+        document.addEventListener('keydown', this.lineupExitKeyHandler);
 
         this.selectShotType('normal');
     }
@@ -87,20 +129,36 @@ class BusSceneUI {
         this.actionHandlers = { ...handlers };
     }
 
-    setBusChangePending(pending) {
-        this.changeBusButton.disabled = pending;
-        this.randomLineupButton.disabled = pending;
-        this.changeBusButton.textContent = pending
-            ? 'Сохранение…'
-            : 'Сменить каркас';
+    setSaveLineupAvailable(available) {
+        this.saveLineupButton.disabled = !available;
     }
 
-    setRandomLineupPending(pending) {
-        this.randomLineupButton.disabled = pending;
+    setSaveLineupPending(pending) {
+        this.saveLineupButton.disabled = pending;
+        this.testBusButton.disabled = pending;
         this.changeBusButton.disabled = pending;
-        this.randomLineupButton.textContent = pending
+        this.randomLineupButton.disabled = pending;
+        this.saveLineupButton.textContent = pending
             ? 'Сохранение…'
-            : 'Случайный состав';
+            : 'Сохранить';
+    }
+
+    showLineupExitConfirmation() {
+        this.lineupExitOverlay.hidden = false;
+        this.lineupSaveExitButton.focus();
+    }
+
+    hideLineupExitConfirmation() {
+        this.lineupExitOverlay.hidden = true;
+    }
+
+    setLineupExitPending(pending) {
+        this.lineupExitPending = pending;
+        this.lineupSaveExitButton.disabled = pending;
+        this.lineupExitWithoutSaveButton.disabled = pending;
+        this.lineupSaveExitButton.textContent = pending
+            ? 'Сохранение…'
+            : 'Сохранить и выйти';
     }
 
 
@@ -224,6 +282,7 @@ class BusSceneUI {
         this.testBusButton.hidden = active;
         this.changeBusButton.hidden = active;
         this.randomLineupButton.hidden = active;
+        this.saveLineupButton.hidden = active;
         this.exitTestButton.hidden = !active;
         this.restartTestButton.hidden = !active;
         this.setMatchCountersVisible(active);
@@ -335,10 +394,17 @@ class BusSceneUI {
         this.shotTypeButtons.forEach(button => {
             button.onclick = null;
         });
+        document.removeEventListener('keydown', this.lineupExitKeyHandler);
+        this.homeButton.onclick = null;
+        this.lineupSaveExitButton.onclick = null;
+        this.lineupExitWithoutSaveButton.onclick = null;
+        this.lineupExitOverlay.onclick = null;
+        this.hideLineupExitConfirmation();
         for (const button of [
             this.testBusButton,
             this.changeBusButton,
             this.randomLineupButton,
+            this.saveLineupButton,
             this.exitTestButton,
             this.restartTestButton
         ]) {

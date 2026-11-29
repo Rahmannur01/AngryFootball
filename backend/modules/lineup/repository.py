@@ -9,6 +9,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.modules.catalog.models import Footballer
 from backend.modules.lineup import rules
 from backend.modules.lineup.models import Bus, UserBus
 from backend.modules.team.models import UserFootballer
@@ -220,6 +221,7 @@ async def upsert_user_bus(
             .values(
                 user_id=user_id,
                 bus_id=bus_id,
+                is_lineup_ready=False,
                 created_at=now,
                 updated_at=now,
             )
@@ -227,6 +229,10 @@ async def upsert_user_bus(
                 index_elements=[UserBus.user_id],
                 set_={
                     "bus_id": bus_id,
+                    "is_lineup_ready": case(
+                        (UserBus.bus_id != bus_id, False),
+                        else_=UserBus.is_lineup_ready,
+                    ),
                     "updated_at": now,
                 },
             )
@@ -263,17 +269,25 @@ async def upsert_user_bus(
 async def replace_user_lineup_slots(
     db: AsyncSession,
     user_id: int,
+    bus_id: int,
     footballer_slots: Mapping[int, int],
-) -> list[UserFootballer]:
-    """Replace every occupied slot in a user's bus atomically.
+) -> tuple[UserBus, list[UserFootballer]]:
+    """Save the selected bus and complete lineup atomically.
 
     ``footballer_slots`` maps catalog footballer identifiers to bus slot
-    identifiers. Footballers omitted from the mapping are removed from their
-    current slots, but remain owned by the user.
+    identifiers. Every slot must be occupied when the lineup is saved.
     """
 
     _validate_lineup_user_id(user_id)
+    _validate_bus_id(bus_id)
     validated_slots = _validate_lineup_slots(footballer_slots)
+    if len(validated_slots) != rules.MAX_LINEUP_SIZE:
+        raise InvalidLineupDataError(
+            "Для сохранения состава необходимо расставить "
+            f"{rules.MAX_LINEUP_SIZE} футболистов"
+        )
+
+    now = datetime.now(UTC)
 
     clear_statement = (
         update(UserFootballer)
@@ -283,13 +297,98 @@ async def replace_user_lineup_slots(
     )
 
     try:
-        await db.execute(clear_statement)
-
-        if not validated_slots:
-            await db.commit()
-            return []
+        bus_exists = await db.scalar(
+            select(Bus.id).where(Bus.id == bus_id)
+        )
+        if bus_exists is None:
+            raise BusNotFoundError(
+                f"Автобус с id={bus_id} не найден"
+            )
 
         footballer_ids = list(validated_slots)
+        owned_players = (
+            await db.execute(
+                select(
+                    UserFootballer.footballer_id,
+                    UserFootballer.character_type_id,
+                    Footballer.position,
+                )
+                .join(
+                    Footballer,
+                    Footballer.id == UserFootballer.footballer_id,
+                )
+                .where(
+                    UserFootballer.user_id == user_id,
+                    UserFootballer.footballer_id.in_(footballer_ids),
+                )
+            )
+        ).all()
+        owned_by_id = {row.footballer_id: row for row in owned_players}
+        missing_ids = set(footballer_ids) - owned_by_id.keys()
+        if missing_ids:
+            missing = ", ".join(
+                str(footballer_id)
+                for footballer_id in sorted(missing_ids)
+            )
+            raise FootballerNotOwnedError(
+                "Пользователю не принадлежат футболисты с id: "
+                f"{missing}"
+            )
+
+        players_without_type = sorted(
+            row.footballer_id
+            for row in owned_players
+            if row.character_type_id is None or row.character_type_id <= 0
+        )
+        if players_without_type:
+            raise InvalidLineupDataError(
+                "Для всех футболистов должен быть выбран тип персонажа"
+            )
+
+        goalkeeper_ids = sorted(
+            row.footballer_id
+            for row in owned_players
+            if row.position == "Goalkeeper"
+        )
+        if goalkeeper_ids:
+            raise InvalidLineupDataError(
+                "В автобус можно расставлять только полевых футболистов"
+            )
+
+        dialect_name = db.get_bind().dialect.name
+        if dialect_name == "postgresql":
+            insert_statement = postgresql_insert(UserBus)
+        elif dialect_name == "sqlite":
+            insert_statement = sqlite_insert(UserBus)
+        else:
+            raise LineupWriteError(
+                f"Неподдерживаемая база данных: {dialect_name}"
+            )
+
+        user_bus_statement = (
+            insert_statement
+            .values(
+                user_id=user_id,
+                bus_id=bus_id,
+                is_lineup_ready=True,
+                created_at=now,
+                updated_at=now,
+            )
+            .on_conflict_do_update(
+                index_elements=[UserBus.user_id],
+                set_={
+                    "bus_id": bus_id,
+                    "is_lineup_ready": True,
+                    "updated_at": now,
+                },
+            )
+            .returning(UserBus)
+            .execution_options(populate_existing=True)
+        )
+        user_bus = (await db.scalars(user_bus_statement)).one()
+
+        await db.execute(clear_statement)
+
         assign_statement = (
             update(UserFootballer)
             .where(
@@ -315,15 +414,9 @@ async def replace_user_lineup_slots(
             footballer.footballer_id: footballer
             for footballer in assigned_footballers
         }
-        missing_ids = set(footballer_ids) - assigned_by_id.keys()
-        if missing_ids:
-            missing = ", ".join(
-                str(footballer_id)
-                for footballer_id in sorted(missing_ids)
-            )
-            raise FootballerNotOwnedError(
-                "Пользователю не принадлежат футболисты с id: "
-                f"{missing}"
+        if set(footballer_ids) != assigned_by_id.keys():
+            raise LineupWriteError(
+                "Не удалось назначить всех футболистов на места"
             )
 
         await db.commit()
@@ -336,143 +429,10 @@ async def replace_user_lineup_slots(
             "Не удалось сохранить расстановку футболистов"
         ) from error
 
-    return [
-        assigned_by_id[footballer_id]
-        for footballer_id in footballer_ids
-    ]
-
-
-async def set_user_footballer_slot(
-    db: AsyncSession,
-    user_id: int,
-    footballer_id: int,
-    slot_id: int,
-) -> UserFootballer:
-    """Assign one owned footballer to a slot, replacing its occupant."""
-
-    _validate_lineup_user_id(user_id)
-    _validate_footballer_id(footballer_id)
-    _validate_slot_id(slot_id)
-
-    release_slot_statement = (
-        update(UserFootballer)
-        .where(
-            UserFootballer.user_id == user_id,
-            UserFootballer.slot_id == slot_id,
-            UserFootballer.footballer_id != footballer_id,
-        )
-        .values(slot_id=None)
-        .execution_options(synchronize_session=False)
+    return (
+        user_bus,
+        [
+            assigned_by_id[footballer_id]
+            for footballer_id in footballer_ids
+        ],
     )
-    assign_slot_statement = (
-        update(UserFootballer)
-        .where(
-            UserFootballer.user_id == user_id,
-            UserFootballer.footballer_id == footballer_id,
-        )
-        .values(slot_id=slot_id)
-        .returning(UserFootballer)
-        .execution_options(
-            synchronize_session=False,
-            populate_existing=True,
-        )
-    )
-
-    try:
-        await db.execute(release_slot_statement)
-        footballer = (
-            await db.scalars(assign_slot_statement)
-        ).one_or_none()
-        if footballer is None:
-            raise FootballerNotOwnedError(
-                "Пользователю не принадлежит футболист "
-                f"с id={footballer_id}"
-            )
-
-        await db.commit()
-    except LineupRepositoryError:
-        await db.rollback()
-        raise
-    except SQLAlchemyError as error:
-        await db.rollback()
-        raise LineupWriteError(
-            "Не удалось сохранить место футболиста"
-        ) from error
-
-    return footballer
-
-
-async def clear_user_footballer_slot(
-    db: AsyncSession,
-    user_id: int,
-    footballer_id: int,
-) -> UserFootballer:
-    """Remove one owned footballer from its bus slot."""
-
-    _validate_lineup_user_id(user_id)
-    _validate_footballer_id(footballer_id)
-    statement = (
-        update(UserFootballer)
-        .where(
-            UserFootballer.user_id == user_id,
-            UserFootballer.footballer_id == footballer_id,
-        )
-        .values(slot_id=None)
-        .returning(UserFootballer)
-        .execution_options(
-            synchronize_session=False,
-            populate_existing=True,
-        )
-    )
-
-    try:
-        footballer = (await db.scalars(statement)).one_or_none()
-        if footballer is None:
-            raise FootballerNotOwnedError(
-                "Пользователю не принадлежит футболист "
-                f"с id={footballer_id}"
-            )
-
-        await db.commit()
-    except LineupRepositoryError:
-        await db.rollback()
-        raise
-    except SQLAlchemyError as error:
-        await db.rollback()
-        raise LineupWriteError(
-            "Не удалось убрать футболиста из автобуса"
-        ) from error
-
-    return footballer
-
-
-async def clear_user_lineup_slots(
-    db: AsyncSession,
-    user_id: int,
-) -> int:
-    """Remove every footballer from the user's bus slots."""
-
-    _validate_lineup_user_id(user_id)
-    statement = (
-        update(UserFootballer)
-        .where(
-            UserFootballer.user_id == user_id,
-            UserFootballer.slot_id.is_not(None),
-        )
-        .values(slot_id=None)
-        .returning(UserFootballer.footballer_id)
-        .execution_options(synchronize_session=False)
-    )
-
-    try:
-        cleared_footballer_ids = list(
-            (await db.scalars(statement)).all()
-        )
-        await db.commit()
-    except SQLAlchemyError as error:
-        await db.rollback()
-        raise LineupWriteError(
-            "Не удалось очистить расстановку футболистов"
-        ) from error
-
-    return len(cleared_footballer_ids)
