@@ -1041,6 +1041,18 @@ body {
         --compact-ui-top: max(8px, env(safe-area-inset-top));
     }
 
+    #players-panel {
+        top: calc(
+            var(--compact-ui-top)
+            + var(--game-button-size)
+            + var(--control-gap)
+        );
+        bottom: max(8px, env(safe-area-inset-bottom));
+        transform: none;
+        height: auto;
+        max-height: none;
+    }
+
     .player-card {
         width: 60px;
         height: 72px;
