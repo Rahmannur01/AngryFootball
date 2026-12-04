@@ -32,7 +32,7 @@ class AttackScene extends Phaser.Scene {
 
         this.matchKey = match.match_key;
         this.gameApi = new GameApi();
-        this.nextShotSequence = 0;
+        this.nextShotSequence = 1;
         this.matchStatistics = {
             initialObjects: 0,
             initialFootballers: 0,
@@ -104,8 +104,8 @@ class AttackScene extends Phaser.Scene {
             ui: this.ui,
             goal: this.footballGoal,
             requiredPlayers: this.lineup.count,
-            onShotComplete: (statistics) =>
-                this.recordCompletedShot(statistics)
+            onBeforeBallReturn: (statistics, shot) =>
+                this.recordCompletedShot(statistics, shot)
         });
 
         if (!this.busTest.start()) {
@@ -118,44 +118,26 @@ class AttackScene extends Phaser.Scene {
         this.busTest.ballControls?.setGameFinished(true);
         this.events.once('shutdown', this.shutdown, this);
 
-        this.initializeAttackStatistics()
-            .then(() => {
-                if (!this.busTest?.active) return;
-
-                this.busTest.ballControls?.setGameFinished(false);
-                window.busGameReady = true;
-                window.dispatchEvent(new Event('busgame:ready'));
-            })
-            .catch((error) => {
-                console.error(
-                    'Не удалось сохранить начальное состояние атаки:',
-                    error
-                );
-                window.dispatchEvent(new CustomEvent('busgame:error', {
-                    detail: error
-                }));
-            });
+        this.initializeAttackStatistics();
+        this.busTest.ballControls?.setGameFinished(false);
+        window.busGameReady = true;
+        window.dispatchEvent(new Event('busgame:ready'));
     }
 
-    async initializeAttackStatistics() {
+    initializeAttackStatistics() {
         const statistics = this.busTest.getShotStatistics();
-        const initialState = await this.saveShotStatistics(0, statistics);
-        this.matchStatistics.initialObjects = initialState.objects_remaining;
+        this.matchStatistics.initialObjects = statistics.objectsCount;
         this.matchStatistics.initialFootballers =
-            initialState.footballers_remaining;
-        this.nextShotSequence = 1;
+            statistics.footballersCount;
     }
 
-    async recordCompletedShot(statistics) {
+    async recordCompletedShot(statistics, shot) {
         const sequence = this.nextShotSequence;
         if (!Number.isInteger(sequence) || sequence < 1 || sequence > 10) {
             throw new Error('Некорректная последовательность ударов');
         }
 
-        const savedShot = await this.saveShotStatistics(
-            sequence,
-            statistics
-        );
+        const savedShot = await this.saveShotStatistics(sequence, shot);
         this.matchStatistics.shots = sequence;
         if (savedShot.goal_scored) {
             this.matchStatistics.goals += 1;
@@ -169,17 +151,22 @@ class AttackScene extends Phaser.Scene {
         return savedShot;
     }
 
-    async saveShotStatistics(sequence, statistics) {
+    async saveShotStatistics(sequence, shot) {
+        if (!shot?.shot_key) {
+            throw new Error('Параметры текущего удара отсутствуют');
+        }
         const savedShot = await this.gameApi.createMatchShot(
             this.matchKey,
             {
                 sequence,
-                goal_scored: statistics.goalScored,
-                objects_remaining: statistics.objectsCount,
-                footballers_remaining: statistics.footballersCount
+                shot_key: shot.shot_key,
+                angle: shot.angle,
+                power: shot.power,
+                shot_type: shot.shot_type,
+                ability_activation_ms: shot.ability_activation_ms
             }
         );
-        console.log('Статистика атаки сохранена:', savedShot);
+        console.log('Результат серверной симуляции сохранён:', savedShot);
         return savedShot;
     }
 

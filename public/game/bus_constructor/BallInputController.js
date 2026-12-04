@@ -90,7 +90,7 @@ class BallInputController {
             );
 
             if(this.ball.shoot(angle, power)){
-                this.onShot();
+                this.onShot({ angle, power });
             }
 
             this.clearAim();

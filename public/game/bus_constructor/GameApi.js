@@ -153,13 +153,25 @@ class GameApi {
             throw new Error('Сервер вернул другой идентификатор матча');
         }
 
-        const expectedStatus = shot.sequence === 0 ? 'start' : 'shot';
         const responseMatches =
+            payload.shot_key === shot.shot_key &&
             payload.sequence === shot.sequence &&
-            payload.status === expectedStatus &&
-            payload.goal_scored === shot.goal_scored &&
-            payload.objects_remaining === shot.objects_remaining &&
-            payload.footballers_remaining === shot.footballers_remaining;
+            payload.status === 'shot' &&
+            payload.angle === shot.angle &&
+            payload.power === shot.power &&
+            payload.shot_type === shot.shot_type &&
+            payload.ability_activation_ms === shot.ability_activation_ms &&
+            ['settled', 'max_ticks'].includes(payload.simulation_status) &&
+            Number.isInteger(payload.ticks) &&
+            payload.ticks > 0 &&
+            Number.isFinite(payload.simulated_ms) &&
+            payload.simulated_ms > 0 &&
+            typeof payload.goal_scored === 'boolean' &&
+            Number.isInteger(payload.objects_remaining) &&
+            payload.objects_remaining >= 0 &&
+            Number.isInteger(payload.footballers_remaining) &&
+            payload.footballers_remaining >= 0 &&
+            payload.footballers_remaining <= 10;
 
         if (!responseMatches) {
             throw new Error('Сервер сохранил другую статистику удара');
@@ -173,23 +185,31 @@ class GameApi {
             throw new TypeError('Не указан идентификатор матча');
         }
         if (!Number.isInteger(shot?.sequence) ||
-            shot.sequence < 0 || shot.sequence > 10) {
+            shot.sequence < 1 || shot.sequence > 10) {
             throw new TypeError('Некорректный номер удара');
         }
-        if (typeof shot.goal_scored !== 'boolean') {
-            throw new TypeError('Некорректный признак гола');
+        if (typeof shot.shot_key !== 'string' || !shot.shot_key.trim()) {
+            throw new TypeError('Некорректный ключ удара');
         }
-        if (shot.sequence === 0 && shot.goal_scored) {
-            throw new TypeError('Начальное состояние не может содержать гол');
+        if (!Number.isFinite(shot.angle)) {
+            throw new TypeError('Некорректный угол удара');
         }
-        if (!Number.isInteger(shot.objects_remaining) ||
-            shot.objects_remaining < 0) {
-            throw new TypeError('Некорректное количество объектов');
+        if (!Number.isFinite(shot.power) ||
+            shot.power < 0 || shot.power > 1) {
+            throw new TypeError('Некорректная сила удара');
         }
-        if (!Number.isInteger(shot.footballers_remaining) ||
-            shot.footballers_remaining < 0 ||
-            shot.footballers_remaining > 10) {
-            throw new TypeError('Некорректное количество футболистов');
+        if (!['normal', 'boost', 'bomb'].includes(shot.shot_type)) {
+            throw new TypeError('Некорректный тип удара');
+        }
+        const hasAbilityTime = Number.isFinite(
+            shot.ability_activation_ms
+        ) && shot.ability_activation_ms >= 0;
+        if (
+            (shot.shot_type === 'bomb' && !hasAbilityTime) ||
+            (shot.shot_type !== 'bomb' &&
+                shot.ability_activation_ms !== null)
+        ) {
+            throw new TypeError('Некорректный момент активации удара');
         }
 
         const payload = await this.request(

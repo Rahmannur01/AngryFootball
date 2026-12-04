@@ -6,6 +6,7 @@ pydantic
 pydantic-settings
 pydantic[email]
 fastapi
+httpx
 pwdlib[argon2]
 pyjwt
 python-multipart

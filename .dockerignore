@@ -60,6 +60,7 @@ logs/
 /backups/
 *.log
 .DS_Store
+**/node_modules/
 /static/avatars/
 /public/PlayerRagdollTest/
 /public/game/bus_constructor/assets_backup/

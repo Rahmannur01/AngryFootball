@@ -6,7 +6,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 from backend.modules.matches import rules
-from backend.modules.matches.models import MatchShotStatus, MatchStatus
+from backend.modules.matches.models import (
+    MatchShotSimulationStatus,
+    MatchShotStatus,
+    MatchShotType,
+    MatchStatus,
+)
 
 
 class DefensePlayerSnapshot(BaseModel):
@@ -99,34 +104,54 @@ class MatchHistoryResponse(BaseModel):
 class MatchShotCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    shot_key: UUID
     sequence: int = Field(
-        ge=rules.INITIAL_MATCH_SHOT_SEQUENCE,
+        ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
         le=rules.MAX_MATCH_SHOT_COUNT,
     )
-    goal_scored: bool
-    objects_remaining: int = Field(ge=0)
-    footballers_remaining: int = Field(
+    angle: float = Field(allow_inf_nan=False)
+    power: float = Field(
         ge=0,
-        le=rules.MAX_DEFENSE_PLAYER_COUNT,
+        le=1,
+        allow_inf_nan=False,
+    )
+    shot_type: MatchShotType = MatchShotType.NORMAL
+    ability_activation_ms: float | None = Field(
+        default=None,
+        ge=0,
+        le=rules.MAX_SHOT_ABILITY_ACTIVATION_MS,
+        allow_inf_nan=False,
     )
 
     @model_validator(mode="after")
-    def validate_initial_state(self) -> Self:
+    def validate_shot_ability(self) -> Self:
         if (
-            self.sequence == rules.INITIAL_MATCH_SHOT_SEQUENCE
-            and self.goal_scored
+            self.shot_type == MatchShotType.BOMB
+            and self.ability_activation_ms is None
         ):
-            raise ValueError("Начальное состояние не может содержать гол")
+            raise ValueError("Для взрывного удара требуется момент активации")
+        if (
+            self.shot_type != MatchShotType.BOMB
+            and self.ability_activation_ms is not None
+        ):
+            raise ValueError(
+                "Момент активации допустим только для взрывного удара"
+            )
         return self
 
 
 class MatchShotResponse(BaseModel):
     id: PositiveInt
     match_key: UUID
+    shot_key: UUID
     sequence: int = Field(
-        ge=rules.INITIAL_MATCH_SHOT_SEQUENCE,
+        ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
         le=rules.MAX_MATCH_SHOT_COUNT,
     )
+    angle: float
+    power: float = Field(ge=0, le=1)
+    shot_type: MatchShotType
+    ability_activation_ms: float | None = Field(default=None, ge=0)
     goal_scored: bool
     objects_remaining: int = Field(ge=0)
     footballers_remaining: int = Field(
@@ -134,5 +159,8 @@ class MatchShotResponse(BaseModel):
         le=rules.MAX_DEFENSE_PLAYER_COUNT,
     )
     status: MatchShotStatus
+    simulation_status: MatchShotSimulationStatus
+    ticks: PositiveInt
+    simulated_ms: float = Field(gt=0)
     match_status: MatchStatus
     created_at: datetime

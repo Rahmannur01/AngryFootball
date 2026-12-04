@@ -1,0 +1,102 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from backend.modules.matches import simulation_client as simulation
+from backend.modules.matches.models import MatchShotSimulationStatus
+from backend.modules.matches.models import MatchShotType
+
+
+def test_simulation_client_validates_successful_response() -> None:
+    async def run() -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            request_payload = json.loads(request.content)
+            assert request_payload["shot"] == {
+                "angle": -0.74,
+                "power": 0.86,
+                "type": "bomb",
+                "ability_activation_ms": 750,
+            }
+            payload = {
+                "sequence": 1,
+                "status": "settled",
+                "ticks": 241,
+                "simulated_ms": 4016.667,
+                "initial_result": {
+                    "goal_scored": False,
+                    "objects_remaining": 15,
+                    "footballers_remaining": 10,
+                },
+                "result": {
+                    "goal_scored": True,
+                    "objects_remaining": 8,
+                    "footballers_remaining": 9,
+                },
+                "world_snapshot": {
+                    "schema_version": 2,
+                    "sequence": 1,
+                },
+            }
+            assert request.url.path == "/simulate/shot"
+            return httpx.Response(200, json=payload)
+
+        client = simulation.SimulationClient(
+            "http://simulation.test",
+            1,
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            response = await client.simulate_shot(
+                sequence=1,
+                source={"type": "defense", "defense": {}},
+                angle=-0.74,
+                power=0.86,
+                shot_type=MatchShotType.BOMB,
+                ability_activation_ms=750,
+            )
+        finally:
+            await client.close()
+
+        assert response.status == MatchShotSimulationStatus.SETTLED
+        assert response.result.goal_scored is True
+        assert response.world_snapshot["sequence"] == 1
+
+    asyncio.run(run())
+
+
+def test_simulation_client_maps_service_and_contract_errors() -> None:
+    async def run() -> None:
+        responses = iter([
+            httpx.Response(503, json={"error": {"code": "busy"}}),
+            httpx.Response(200, json={"sequence": 1}),
+        ])
+
+        async def handler(_: httpx.Request) -> httpx.Response:
+            return next(responses)
+
+        client = simulation.SimulationClient(
+            "http://simulation.test",
+            1,
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            with pytest.raises(simulation.SimulationUnavailableError):
+                await client.simulate_shot(
+                    sequence=1,
+                    source={"type": "defense", "defense": {}},
+                    angle=-0.5,
+                    power=1,
+                )
+            with pytest.raises(simulation.SimulationResponseError):
+                await client.simulate_shot(
+                    sequence=1,
+                    source={"type": "defense", "defense": {}},
+                    angle=-0.5,
+                    power=1,
+                )
+        finally:
+            await client.close()
+
+    asyncio.run(run())

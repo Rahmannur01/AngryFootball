@@ -38,10 +38,14 @@ services:
       - EMAIL_CODE_MAX_ATTEMPTS=${EMAIL_CODE_MAX_ATTEMPTS:-5}
       - EMAIL_CODE_MAX_SENDS_PER_HOUR=${EMAIL_CODE_MAX_SENDS_PER_HOUR:-5}
       - REGISTRATION_TOKEN_EXPIRE_MINUTES=${REGISTRATION_TOKEN_EXPIRE_MINUTES:-15}
+      - SIMULATION_SERVICE_URL=${SIMULATION_SERVICE_URL:-http://simulation:3000}
+      - SIMULATION_TIMEOUT_SECONDS=${SIMULATION_TIMEOUT_SECONDS:-15}
     ports:
       - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:8001:8000"
     depends_on:
       postgres:
+        condition: service_healthy
+      simulation:
         condition: service_healthy
     volumes:
       - ./data:/app/data
@@ -49,6 +53,20 @@ services:
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  simulation:
+    build:
+      context: .
+      dockerfile: simulation/Dockerfile
+    container_name: angryfootball_simulation
+    environment:
+      - SIMULATION_WORKERS=${SIMULATION_WORKERS:-2}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
 
 volumes:
   postgres_data:

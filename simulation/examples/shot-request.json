@@ -1,0 +1,23 @@
+{
+  "sequence": 1,
+  "source": {
+    "type": "defense",
+    "defense": {
+      "bus_id": 1,
+      "players": [
+        { "footballer_id": 1, "character_type_id": 1, "slot_id": 1 },
+        { "footballer_id": 2, "character_type_id": 2, "slot_id": 2 },
+        { "footballer_id": 3, "character_type_id": 3, "slot_id": 3 },
+        { "footballer_id": 4, "character_type_id": 4, "slot_id": 4 },
+        { "footballer_id": 5, "character_type_id": 5, "slot_id": 5 },
+        { "footballer_id": 6, "character_type_id": 6, "slot_id": 6 },
+        { "footballer_id": 7, "character_type_id": 7, "slot_id": 7 },
+        { "footballer_id": 8, "character_type_id": 1, "slot_id": 8 },
+        { "footballer_id": 9, "character_type_id": 2, "slot_id": 9 },
+        { "footballer_id": 10, "character_type_id": 3, "slot_id": 10 }
+      ]
+    }
+  },
+  "shot": { "angle": -0.5, "power": 0.8 }
+}
+

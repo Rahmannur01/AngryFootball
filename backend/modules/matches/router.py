@@ -133,6 +133,17 @@ async def read_match(
     "/{match_key}/shots",
     response_model=schemas.MatchShotResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_409_CONFLICT: {
+            "description": "Нарушена последовательность или удар уже занят",
+        },
+        status.HTTP_502_BAD_GATEWAY: {
+            "description": "Симулятор вернул некорректный результат",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Сервис симуляции временно недоступен",
+        },
+    },
 )
 async def create_match_shot(
     match_key: UUID,
@@ -160,10 +171,22 @@ async def create_match_shot(
     except (
         service.MatchUnavailableError,
         service.MatchShotConflictError,
+        service.MatchShotInProgressError,
         service.MatchShotSequenceError,
     ) as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except service.MatchSimulationUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+            headers={"Retry-After": "1"},
+        ) from error
+    except service.MatchSimulationFailedError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(error),
         ) from error
     except repository.InvalidMatchDataError as error:

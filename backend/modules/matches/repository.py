@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from math import isfinite
 from typing import Any
 from uuid import UUID
 
@@ -18,7 +19,9 @@ from backend.modules.matches import rules
 from backend.modules.matches.models import (
     Match,
     MatchShot,
+    MatchShotSimulationStatus,
     MatchShotStatus,
+    MatchShotType,
     MatchStatus,
 )
 from backend.modules.team.models import UserFootballer
@@ -602,6 +605,31 @@ async def get_match_shot(
         ) from error
 
 
+async def get_match_shot_by_key(
+    db: AsyncSession,
+    shot_key: UUID,
+) -> MatchShot | None:
+    """Return a completed shot by its globally unique idempotency key."""
+
+    _validate_match_key(shot_key)
+    statement = select(MatchShot).where(MatchShot.shot_key == shot_key)
+
+    try:
+        return (await db.execute(statement)).scalar_one_or_none()
+    except SQLAlchemyError as error:
+        await db.rollback()
+        logger.exception(
+            "Match shot idempotency read failed",
+            extra={
+                "event": "match.shot_key_read_failed",
+                "shot_key": str(shot_key),
+            },
+        )
+        raise MatchShotReadError(
+            "Не удалось проверить ключ удара"
+        ) from error
+
+
 async def get_last_match_shot(
     db: AsyncSession,
     match_id: int,
@@ -632,15 +660,108 @@ async def get_last_match_shot(
         ) from error
 
 
+async def claim_match_shot(
+    db: AsyncSession,
+    match: Match,
+    *,
+    shot_key: UUID,
+    sequence: int,
+    started_at: datetime,
+) -> None:
+    """Persist an in-flight marker before calling the simulation service."""
+
+    if not isinstance(match, Match) or match.id is None:
+        raise InvalidMatchDataError("Передан некорректный матч")
+    _validate_match_key(shot_key)
+    _validate_shot_sequence(sequence)
+    if sequence < rules.FIRST_MATCH_SHOT_SEQUENCE:
+        raise InvalidMatchDataError("Начальное состояние нельзя симулировать")
+    if not isinstance(started_at, datetime):
+        raise InvalidMatchDataError("started_at должен быть datetime")
+
+    match.processing_shot_key = shot_key
+    match.processing_sequence = sequence
+    match.processing_started_at = started_at
+    try:
+        await db.commit()
+    except SQLAlchemyError as error:
+        await db.rollback()
+        logger.exception(
+            "Match shot claim failed",
+            extra={
+                "event": "match.shot_claim_failed",
+                "match_id": match.id,
+                "match_key": str(match.match_key),
+                "shot_key": str(shot_key),
+                "shot_sequence": sequence,
+            },
+        )
+        raise MatchShotWriteError(
+            "Не удалось начать обработку удара"
+        ) from error
+
+
+async def release_match_shot_claim(
+    db: AsyncSession,
+    match_id: int,
+    shot_key: UUID,
+) -> bool:
+    """Clear only the matching in-flight marker after a failed simulation."""
+
+    _validate_positive_id(match_id, "match_id")
+    _validate_match_key(shot_key)
+    statement = (
+        update(Match)
+        .where(
+            Match.id == match_id,
+            Match.processing_shot_key == shot_key,
+        )
+        .values(
+            processing_shot_key=None,
+            processing_sequence=None,
+            processing_started_at=None,
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+    try:
+        result = await db.execute(statement)
+        await db.commit()
+        return bool(result.rowcount)
+    except SQLAlchemyError as error:
+        await db.rollback()
+        logger.exception(
+            "Match shot claim release failed",
+            extra={
+                "event": "match.shot_claim_release_failed",
+                "match_id": match_id,
+                "shot_key": str(shot_key),
+            },
+        )
+        raise MatchShotWriteError(
+            "Не удалось освободить обработку удара"
+        ) from error
+
+
 async def create_match_shot(
     db: AsyncSession,
     match: Match,
     *,
     sequence: int,
     shot_status: MatchShotStatus,
+    shot_key: UUID,
+    angle: float,
+    power: float,
+    shot_type: MatchShotType,
+    ability_activation_ms: float | None,
+    simulation_status: MatchShotSimulationStatus,
+    ticks: int,
+    simulated_ms: float,
     goal_scored: bool,
     objects_remaining: int,
     footballers_remaining: int,
+    world_snapshot: dict[str, Any],
+    initial_objects: int | None = None,
+    initial_footballers: int | None = None,
     next_status: MatchStatus | None = None,
     completed_at: datetime | None = None,
 ) -> MatchShot:
@@ -649,6 +770,8 @@ async def create_match_shot(
     if not isinstance(match, Match) or match.id is None:
         raise InvalidMatchDataError("Передан некорректный матч")
     _validate_shot_sequence(sequence)
+    if sequence < rules.FIRST_MATCH_SHOT_SEQUENCE:
+        raise InvalidMatchDataError("Начальное состояние нельзя симулировать")
     if not isinstance(shot_status, MatchShotStatus):
         raise InvalidMatchDataError("Передан некорректный статус удара")
     expected_shot_status = (
@@ -660,6 +783,52 @@ async def create_match_shot(
         raise InvalidMatchDataError(
             "Статус удара не соответствует его номеру"
         )
+    _validate_match_key(shot_key)
+    if match.processing_shot_key != shot_key:
+        raise InvalidMatchDataError("Ключ обрабатываемого удара не совпадает")
+    if match.processing_sequence != sequence:
+        raise InvalidMatchDataError("Номер обрабатываемого удара не совпадает")
+    for value, field_name in ((angle, "angle"), (power, "power")):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not isfinite(value)
+        ):
+            raise InvalidMatchDataError(
+                f"{field_name} должен быть конечным числом"
+            )
+    if not 0 <= power <= 1:
+        raise InvalidMatchDataError("power должен быть числом от 0 до 1")
+    if not isinstance(shot_type, MatchShotType):
+        raise InvalidMatchDataError("Передан некорректный тип удара")
+    if shot_type == MatchShotType.BOMB:
+        if (
+            isinstance(ability_activation_ms, bool)
+            or not isinstance(ability_activation_ms, (int, float))
+            or not isfinite(ability_activation_ms)
+            or not 0 <= ability_activation_ms <=
+                rules.MAX_SHOT_ABILITY_ACTIVATION_MS
+        ):
+            raise InvalidMatchDataError(
+                "Для взрывного удара нужен корректный момент активации"
+            )
+    elif ability_activation_ms is not None:
+        raise InvalidMatchDataError(
+            "Момент активации допустим только для взрывного удара"
+        )
+    if not isinstance(simulation_status, MatchShotSimulationStatus):
+        raise InvalidMatchDataError("Передан некорректный статус симуляции")
+    if isinstance(ticks, bool) or not isinstance(ticks, int) or ticks <= 0:
+        raise InvalidMatchDataError("ticks должен быть положительным целым")
+    if (
+        isinstance(simulated_ms, bool)
+        or not isinstance(simulated_ms, (int, float))
+        or not isfinite(simulated_ms)
+        or simulated_ms <= 0
+    ):
+        raise InvalidMatchDataError("simulated_ms должен быть положительным")
+    if not isinstance(world_snapshot, dict):
+        raise InvalidMatchDataError("world_snapshot должен быть объектом")
     if not isinstance(goal_scored, bool):
         raise InvalidMatchDataError("goal_scored должен быть boolean")
     for value, field_name in (
@@ -674,15 +843,62 @@ async def create_match_shot(
         raise InvalidMatchDataError(
             "footballers_remaining превышает размер защиты"
         )
+    initial_values = (initial_objects, initial_footballers)
+    if any(value is None for value in initial_values) and not all(
+        value is None for value in initial_values
+    ):
+        raise InvalidMatchDataError(
+            "Начальные количества должны передаваться вместе"
+        )
+    if initial_objects is not None:
+        if sequence != rules.FIRST_MATCH_SHOT_SEQUENCE:
+            raise InvalidMatchDataError(
+                "Начальное состояние допустимо только с первым ударом"
+            )
+        if (
+            isinstance(initial_objects, bool)
+            or not isinstance(initial_objects, int)
+            or initial_objects < 0
+        ):
+            raise InvalidMatchDataError(
+                "initial_objects должен быть неотрицательным целым"
+            )
+        if (
+            isinstance(initial_footballers, bool)
+            or not isinstance(initial_footballers, int)
+            or not 0 <= initial_footballers <=
+                rules.MAX_DEFENSE_PLAYER_COUNT
+        ):
+            raise InvalidMatchDataError(
+                "initial_footballers должен быть целым числом от 0 до 10"
+            )
 
     shot = MatchShot(
         match_id=match.id,
         sequence=sequence,
         status=shot_status,
+        shot_key=shot_key,
+        angle=angle,
+        power=power,
+        shot_type=shot_type,
+        ability_activation_ms=ability_activation_ms,
+        simulation_status=simulation_status,
+        ticks=ticks,
+        simulated_ms=simulated_ms,
         goal_scored=goal_scored,
         objects_remaining=objects_remaining,
         footballers_remaining=footballers_remaining,
     )
+    initial_shot = None
+    if initial_objects is not None and initial_footballers is not None:
+        initial_shot = MatchShot(
+            match_id=match.id,
+            sequence=rules.INITIAL_MATCH_SHOT_SEQUENCE,
+            status=MatchShotStatus.START,
+            goal_scored=False,
+            objects_remaining=initial_objects,
+            footballers_remaining=initial_footballers,
+        )
     if next_status is not None and not isinstance(next_status, MatchStatus):
         raise InvalidMatchDataError("Передан некорректный статус матча")
     if next_status == MatchStatus.COMPLETED and completed_at is None:
@@ -697,8 +913,16 @@ async def create_match_shot(
         match.status = next_status
     if completed_at is not None:
         match.completed_at = completed_at
+    match.world_snapshot = (
+        None if next_status == MatchStatus.COMPLETED else world_snapshot
+    )
+    match.processing_shot_key = None
+    match.processing_sequence = None
+    match.processing_started_at = None
 
     try:
+        if initial_shot is not None:
+            db.add(initial_shot)
         db.add(shot)
         await db.commit()
         await db.refresh(shot)
@@ -711,6 +935,7 @@ async def create_match_shot(
                 "match_id": match.id,
                 "match_key": str(match.match_key),
                 "shot_sequence": sequence,
+                "shot_key": str(shot_key),
             },
         )
         raise MatchShotWriteError(

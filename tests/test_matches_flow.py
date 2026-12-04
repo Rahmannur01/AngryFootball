@@ -1,8 +1,10 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import backend.modules.model_registry  # noqa: F401
@@ -11,7 +13,15 @@ from backend.modules.auth.models import UserDB
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import Bus, UserBus
 from backend.modules.matches import repository, rules, schemas, service
-from backend.modules.matches.models import Match, MatchShotStatus, MatchStatus
+from backend.modules.matches import simulation_client as simulation
+from backend.modules.matches.models import (
+    Match,
+    MatchShot,
+    MatchShotSimulationStatus,
+    MatchShotStatus,
+    MatchShotType,
+    MatchStatus,
+)
 from backend.modules.team.models import UserFootballer
 
 
@@ -47,6 +57,176 @@ class AsyncSessionAdapter:
 
     async def refresh(self, instance) -> None:
         self.session.refresh(instance)
+
+
+class FakeShotSimulator:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def simulate_shot(
+        self,
+        *,
+        sequence: int,
+        source: dict,
+        angle: float,
+        power: float,
+        shot_type: MatchShotType = MatchShotType.NORMAL,
+        ability_activation_ms: float | None = None,
+    ) -> simulation.SimulationShotResponse:
+        self.calls.append({
+            "sequence": sequence,
+            "source": source,
+            "angle": angle,
+            "power": power,
+            "shot_type": shot_type,
+            "ability_activation_ms": ability_activation_ms,
+        })
+        return simulation.SimulationShotResponse(
+            sequence=sequence,
+            status=MatchShotSimulationStatus.SETTLED,
+            ticks=240 + sequence,
+            simulated_ms=(240 + sequence) * (1000 / 60),
+            initial_result=(
+                simulation.SimulationShotResult(
+                    goal_scored=False,
+                    objects_remaining=15,
+                    footballers_remaining=10,
+                )
+                if sequence == 1
+                else None
+            ),
+            result=simulation.SimulationShotResult(
+                goal_scored=sequence == 2,
+                objects_remaining=12 if sequence == 1 else 9,
+                footballers_remaining=10 if sequence == 1 else 9,
+            ),
+            world_snapshot={
+                "schema_version": 2,
+                "rules_version": 1,
+                "sequence": sequence,
+                "defense": source.get("defense") or
+                    source["world_snapshot"]["defense"],
+                "state": {"entities": {}, "bodies": {}},
+            },
+        )
+
+
+class UnavailableShotSimulator:
+    async def simulate_shot(self, **_) -> simulation.SimulationShotResponse:
+        raise simulation.SimulationUnavailableError("Симулятор недоступен")
+
+
+def test_match_simulation_state_constraints() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        now = datetime.now(UTC)
+        processing_shot_key = uuid4()
+        match = Match(
+            attacker_id=1,
+            defender_id=2,
+            defense_snapshot={"bus_id": 1, "players": []},
+            world_snapshot={"schema_version": 2},
+            processing_shot_key=processing_shot_key,
+            processing_sequence=1,
+            processing_started_at=now,
+            expires_at=now + timedelta(minutes=3),
+        )
+        session.add(match)
+        session.commit()
+        session.refresh(match)
+
+        assert match.world_snapshot == {"schema_version": 2}
+        assert match.processing_shot_key == processing_shot_key
+        assert match.processing_sequence == 1
+        assert match.processing_started_at is not None
+
+        invalid_match = Match(
+            attacker_id=3,
+            defender_id=4,
+            defense_snapshot={"bus_id": 1, "players": []},
+            processing_sequence=2,
+            expires_at=now + timedelta(minutes=3),
+        )
+        session.add(invalid_match)
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+
+
+def test_match_shot_simulation_result_constraints() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        now = datetime.now(UTC)
+        match = Match(
+            attacker_id=1,
+            defender_id=2,
+            defense_snapshot={"bus_id": 1, "players": []},
+            expires_at=now + timedelta(minutes=3),
+        )
+        session.add(match)
+        session.flush()
+
+        shot_key = uuid4()
+        shot = MatchShot(
+            match_id=match.id,
+            sequence=1,
+            status=MatchShotStatus.SHOT,
+            goal_scored=True,
+            objects_remaining=8,
+            footballers_remaining=9,
+            shot_key=shot_key,
+            angle=-0.74,
+            power=0.86,
+            shot_type=MatchShotType.NORMAL,
+            simulation_status=MatchShotSimulationStatus.SETTLED,
+            ticks=241,
+            simulated_ms=4016.667,
+        )
+        session.add(shot)
+        session.commit()
+        session.refresh(shot)
+
+        assert shot.shot_key == shot_key
+        assert shot.simulation_status == MatchShotSimulationStatus.SETTLED
+        assert shot.ticks == 241
+        assert shot.simulated_ms == pytest.approx(4016.667)
+
+        partial_result = MatchShot(
+            match_id=match.id,
+            sequence=2,
+            status=MatchShotStatus.SHOT,
+            goal_scored=False,
+            objects_remaining=8,
+            footballers_remaining=9,
+            shot_key=uuid4(),
+        )
+        session.add(partial_result)
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+
+        simulated_initial_state = MatchShot(
+            match_id=match.id,
+            sequence=0,
+            status=MatchShotStatus.START,
+            goal_scored=False,
+            objects_remaining=10,
+            footballers_remaining=10,
+            shot_key=uuid4(),
+            angle=-0.5,
+            power=1.0,
+            simulation_status=MatchShotSimulationStatus.MAX_TICKS,
+            ticks=1200,
+            simulated_ms=20_000,
+        )
+        session.add(simulated_initial_state)
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
 
 
 def test_match_freezes_complete_lineup_and_checks_owner() -> None:
@@ -168,36 +348,80 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                 stranger.id,
             )
 
+        simulator = FakeShotSimulator()
         first_payload = schemas.MatchShotCreateRequest(
+            shot_key=uuid4(),
             sequence=1,
-            goal_scored=False,
-            objects_remaining=12,
-            footballers_remaining=10,
+            angle=-0.74,
+            power=0.86,
         )
         with pytest.raises(service.MatchShotSequenceError):
             await service.record_match_shot(
                 session,
                 created.match_key,
                 attacker.id,
-                first_payload,
+                schemas.MatchShotCreateRequest(
+                    shot_key=uuid4(),
+                    sequence=3,
+                    angle=-0.5,
+                    power=1,
+                ),
+                simulator,
             )
 
-        initial_payload = schemas.MatchShotCreateRequest(
-            sequence=0,
-            goal_scored=False,
-            objects_remaining=15,
-            footballers_remaining=10,
+        with pytest.raises(repository.MatchNotFoundError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                stranger.id,
+                first_payload,
+                simulator,
+            )
+
+        persisted_before_first = sync_session.scalar(
+            select(Match).where(Match.match_key == created.match_key)
         )
-        initial_state = await service.record_match_shot(
+        assert persisted_before_first is not None
+        competing_shot_key = uuid4()
+        await repository.claim_match_shot(
+            session,
+            persisted_before_first,
+            shot_key=competing_shot_key,
+            sequence=1,
+            started_at=datetime.now(UTC),
+        )
+        with pytest.raises(service.MatchShotInProgressError):
+            await service.record_match_shot(
+                session,
+                created.match_key,
+                attacker.id,
+                first_payload,
+                simulator,
+            )
+        assert simulator.calls == []
+        assert await repository.release_match_shot_claim(
+            session,
+            persisted_before_first.id,
+            competing_shot_key,
+        )
+
+        first_shot = await service.record_match_shot(
             session,
             created.match_key,
             attacker.id,
-            initial_payload,
+            first_payload,
+            simulator,
         )
-        assert initial_state.sequence == 0
-        assert initial_state.goal_scored is False
-        assert initial_state.status == MatchShotStatus.START
-        assert initial_state.match_status == MatchStatus.CREATED
+        assert first_shot.sequence == 1
+        assert first_shot.status == MatchShotStatus.SHOT
+        assert first_shot.shot_key == first_payload.shot_key
+        assert first_shot.goal_scored is False
+        assert first_shot.objects_remaining == 12
+        assert first_shot.simulation_status == (
+            MatchShotSimulationStatus.SETTLED
+        )
+        assert first_shot.match_status == MatchStatus.CREATED
+        assert simulator.calls[0]["source"]["type"] == "defense"
 
         with pytest.raises(service.MatchAlreadyStartedError):
             await service.get_match(
@@ -206,52 +430,15 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                 attacker.id,
             )
 
-        repeated_start = await service.record_match_shot(
-            session,
-            created.match_key,
-            attacker.id,
-            initial_payload,
-        )
-        assert repeated_start.id == initial_state.id
-
-        with pytest.raises(service.MatchShotConflictError):
-            await service.record_match_shot(
-                session,
-                created.match_key,
-                attacker.id,
-                schemas.MatchShotCreateRequest(
-                    sequence=0,
-                    goal_scored=False,
-                    objects_remaining=14,
-                    footballers_remaining=10,
-                ),
-            )
-
-        with pytest.raises(repository.MatchNotFoundError):
-            await service.record_match_shot(
-                session,
-                created.match_key,
-                stranger.id,
-                initial_payload,
-            )
-
-        first_shot = await service.record_match_shot(
-            session,
-            created.match_key,
-            attacker.id,
-            first_payload,
-        )
-        assert first_shot.sequence == 1
-        assert first_shot.status == MatchShotStatus.SHOT
-        assert first_shot.match_status == MatchStatus.CREATED
-
         repeated_shot = await service.record_match_shot(
             session,
             created.match_key,
             attacker.id,
             first_payload,
+            simulator,
         )
         assert repeated_shot.id == first_shot.id
+        assert len(simulator.calls) == 1
 
         with pytest.raises(service.MatchShotConflictError):
             await service.record_match_shot(
@@ -259,11 +446,12 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                 created.match_key,
                 attacker.id,
                 schemas.MatchShotCreateRequest(
+                    shot_key=uuid4(),
                     sequence=1,
-                    goal_scored=True,
-                    objects_remaining=12,
-                    footballers_remaining=10,
+                    angle=-0.74,
+                    power=0.86,
                 ),
+                simulator,
             )
 
         with pytest.raises(service.MatchShotSequenceError):
@@ -272,48 +460,60 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                 created.match_key,
                 attacker.id,
                 schemas.MatchShotCreateRequest(
+                    shot_key=uuid4(),
                     sequence=3,
-                    goal_scored=False,
-                    objects_remaining=10,
-                    footballers_remaining=9,
+                    angle=-0.5,
+                    power=1,
                 ),
+                simulator,
             )
 
-        with pytest.raises(service.MatchShotConflictError):
+        unavailable_payload = schemas.MatchShotCreateRequest(
+            shot_key=uuid4(),
+            sequence=2,
+            angle=-0.5,
+            power=1,
+        )
+        with pytest.raises(service.MatchSimulationUnavailableError):
             await service.record_match_shot(
                 session,
                 created.match_key,
                 attacker.id,
-                schemas.MatchShotCreateRequest(
-                    sequence=2,
-                    goal_scored=False,
-                    objects_remaining=13,
-                    footballers_remaining=10,
-                ),
+                unavailable_payload,
+                UnavailableShotSimulator(),
             )
-
-        with pytest.raises(repository.MatchNotFoundError):
-            await service.record_match_shot(
-                session,
-                created.match_key,
-                stranger.id,
-                first_payload,
-            )
+        match_after_failure = sync_session.scalar(
+            select(Match).where(Match.match_key == created.match_key)
+        )
+        assert match_after_failure is not None
+        assert match_after_failure.processing_shot_key is None
+        assert match_after_failure.world_snapshot["sequence"] == 1
 
         goal_payload = schemas.MatchShotCreateRequest(
+            shot_key=uuid4(),
             sequence=2,
-            goal_scored=True,
-            objects_remaining=9,
-            footballers_remaining=9,
+            angle=-0.5,
+            power=1,
+            shot_type=MatchShotType.BOMB,
+            ability_activation_ms=750,
         )
         goal_shot = await service.record_match_shot(
             session,
             created.match_key,
             attacker.id,
             goal_payload,
+            simulator,
         )
         assert goal_shot.status == MatchShotStatus.SHOT
+        assert goal_shot.goal_scored is True
         assert goal_shot.match_status == MatchStatus.CREATED
+        assert simulator.calls[1]["source"]["type"] == "world_snapshot"
+        assert simulator.calls[1]["shot_type"] == MatchShotType.BOMB
+        assert simulator.calls[1]["ability_activation_ms"] == 750
+        assert (
+            simulator.calls[1]["source"]["world_snapshot"]["sequence"]
+            == 1
+        )
 
         partial_history = await service.get_match_history(
             session,
@@ -349,6 +549,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             created.match_key,
             attacker.id,
             goal_payload,
+            simulator,
         )
         assert repeated_goal.id == goal_shot.id
         assert repeated_goal.status == MatchShotStatus.SHOT
@@ -361,11 +562,12 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                 created.match_key,
                 attacker.id,
                 schemas.MatchShotCreateRequest(
+                    shot_key=uuid4(),
                     sequence=sequence,
-                    goal_scored=False,
-                    objects_remaining=9,
-                    footballers_remaining=9,
+                    angle=-0.4,
+                    power=0.9,
                 ),
+                simulator,
             )
             expected_match_status = (
                 MatchStatus.COMPLETED
@@ -394,6 +596,13 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert history_match.initial_footballers == 10
         assert history_match.footballers_remaining == 9
         assert history_match.footballers_defeated == 1
+
+        persisted_match = sync_session.scalar(
+            select(Match).where(Match.match_key == created.match_key)
+        )
+        assert persisted_match is not None
+        assert persisted_match.world_snapshot is None
+        assert persisted_match.processing_shot_key is None
 
         newer_matches = [
             Match(

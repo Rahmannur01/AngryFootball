@@ -7,7 +7,9 @@ from backend.modules.lineup.models import Bus, UserBus
 from backend.modules.matches.models import (
     Match,
     MatchShot,
+    MatchShotSimulationStatus,
     MatchShotStatus,
+    MatchShotType,
     MatchStatus,
 )
 from backend.modules.team.models import UserFootballer
@@ -20,7 +22,9 @@ __all__ = (
     "EmailVerificationChallenge",
     "Match",
     "MatchShot",
+    "MatchShotSimulationStatus",
     "MatchShotStatus",
+    "MatchShotType",
     "MatchStatus",
     "UserDB",
     "UserChest",

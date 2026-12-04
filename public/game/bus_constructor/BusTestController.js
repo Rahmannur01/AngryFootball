@@ -11,7 +11,7 @@ class BusTestController {
         ui,
         goal,
         requiredPlayers = 10,
-        onShotComplete = () => { }
+        onBeforeBallReturn = () => { }
     }) {
         this.scene = scene;
         this.lineup = lineup;
@@ -20,7 +20,7 @@ class BusTestController {
         this.ui = ui;
         this.goal = goal;
         this.requiredPlayers = requiredPlayers;
-        this.onShotComplete = onShotComplete;
+        this.onBeforeBallReturn = onBeforeBallReturn;
         this.active = false;
         this.ball = null;
         this.ballControls = null;
@@ -32,6 +32,8 @@ class BusTestController {
         this.isShotAbilityUsed = false;
         this.goalScored = false;
         this.goalsScored = 0;
+        this.currentShot = null;
+        this.shotStartedAt = null;
         this.isCompletingShot = false;
         this.completionRetryTimer = null;
         this.goalCollisionHandler = this.onGoalCollision.bind(this);
@@ -246,6 +248,11 @@ class BusTestController {
 
         const used = this.explode();
         if (used) {
+            this.currentShot.shot_type = 'bomb';
+            this.currentShot.ability_activation_ms = Math.max(
+                0,
+                this.scene.time.now - this.shotStartedAt
+            );
             this.ball.deactivate();
             this.specialShotsLeft.bomb -= 1;
             this.isShotAbilityUsed = true;
@@ -272,6 +279,10 @@ class BusTestController {
         if (!this.ball?.hasBeenShot || power <= 0 || radius <= 0) {
             return false;
         }
+
+        // Взрыв сам начинает фазу разрушения, даже если мяч ещё ни с чем
+        // не столкнулся и будет удалён сразу после активации способности.
+        this.health?.activateDamage();
 
         const { Body, Sleeping } = Phaser.Physics.Matter.Matter;
         const ballBody = this.ball.sprite.body;
@@ -310,12 +321,15 @@ class BusTestController {
     async resetBall() {
         if (this.isCompletingShot) return;
 
+        this.health?.endShot();
         const statistics = this.getShotStatistics();
         this.isCompletingShot = true;
         this.ballControls?.setGameFinished(true);
 
         try {
-            await this.onShotComplete(statistics);
+            // Сервер получает завершённую команду удара непосредственно
+            // перед визуальным возвратом мяча.
+            await this.onBeforeBallReturn(statistics, this.currentShot);
         } catch (error) {
             console.error('Не удалось сохранить статистику удара:', error);
             this.completionRetryTimer?.remove(false);
@@ -338,6 +352,8 @@ class BusTestController {
         this.ball.reset();
         this.isShotAbilityUsed = false;
         this.goalScored = false;
+        this.currentShot = null;
+        this.shotStartedAt = null;
         this.isCompletingShot = false;
 
         if (this.shotUsed <= 0) {
@@ -416,14 +432,26 @@ class BusTestController {
         });
     }
 
-    onShotAction() {
+    onShotAction({ angle, power }) {
         if (this.shotUsed <= 0) return;
 
+        this.health?.beginShot();
+        this.currentShot = {
+            shot_key: window.crypto?.randomUUID?.() ??
+                Phaser.Utils.String.UUID(),
+            angle,
+            power,
+            shot_type: 'normal',
+            ability_activation_ms: null
+        };
+        this.shotStartedAt = this.scene.time.now;
         this.currentShotType = this.ui.getSelectedShotType();
         this.ui.setActiveShotTypesPanel(false, this.specialShotsLeft);
         this.isShotAbilityUsed = false;
 
-        this.activateBoost();
+        if (this.activateBoost()) {
+            this.currentShot.shot_type = 'boost';
+        }
 
         this.shotUsed = Math.max(0, this.shotUsed - 1);
         this.ui.setShootCount(this.shotUsed);
@@ -481,6 +509,8 @@ class BusTestController {
         this.completionRetryTimer?.remove(false);
         this.completionRetryTimer = null;
         this.isCompletingShot = false;
+        this.currentShot = null;
+        this.shotStartedAt = null;
         this.health?.destroy();
         this.health = null;
         this.ballControls?.destroy();

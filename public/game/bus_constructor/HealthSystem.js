@@ -34,8 +34,27 @@ class HealthSystem {
         this.onDamage = onDamage;
         this.onDestructibleDestroyed = onDestructibleDestroyed;
         this.targets = new Map();
+        this.damageArmed = false;
+        this.damageActive = false;
         this.collisionHandler = this.onCollision.bind(this);
         this.scene.matter.world.on('collisionstart', this.collisionHandler);
+    }
+
+    beginShot() {
+        this.damageArmed = true;
+        this.damageActive = false;
+    }
+
+    activateDamage() {
+        if (!this.damageArmed) return false;
+        this.damageActive = true;
+        this.damageArmed = false;
+        return true;
+    }
+
+    endShot() {
+        this.damageArmed = false;
+        this.damageActive = false;
     }
 
     getRootBody(body) {
@@ -51,6 +70,30 @@ class HealthSystem {
         const sourceTarget = this.targets.get(body);
         return HealthSystem.SOURCE_DAMAGE_MULTIPLIERS[sourceTarget?.kind] ??
             HealthSystem.SOURCE_DAMAGE_MULTIPLIERS.environment;
+    }
+
+    isBallBody(body) {
+        return body?.gameObject?.name === 'Ball';
+    }
+
+    activateOnBallContact(pairs) {
+        if (this.damageActive) return true;
+        if (!this.damageArmed) return false;
+
+        const hasBallContact = pairs.some(({ bodyA, bodyB }) => {
+            const rootBodyA = this.getRootBody(bodyA);
+            const rootBodyB = this.getRootBody(bodyB);
+            if (!rootBodyA || !rootBodyB ||
+                rootBodyA.isSensor || rootBodyB.isSensor) {
+                return false;
+            }
+
+            return this.isBallBody(rootBodyA) ||
+                this.isBallBody(rootBodyB);
+        });
+
+        if (hasBallContact) this.activateDamage();
+        return this.damageActive;
     }
 
     registerCharacter(entry, maxHp = 2) {
@@ -135,6 +178,8 @@ class HealthSystem {
     }
 
     onCollision(event) {
+        if (!this.activateOnBallContact(event.pairs)) return;
+
         const processedPairs = new Set();
         const strongestImpacts = new Map();
 
@@ -252,6 +297,7 @@ class HealthSystem {
     }
 
     destroy() {
+        this.endShot();
         this.scene.matter.world.off('collisionstart', this.collisionHandler);
         new Set(this.targets.values()).forEach(({ bar }) => bar?.destroy());
         this.targets.clear();

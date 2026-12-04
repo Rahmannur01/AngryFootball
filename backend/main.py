@@ -19,6 +19,7 @@ from backend.modules.chests.router import router as chests_router
 from backend.modules.lineup.router import router as lineup_router
 from backend.modules.lineup.models import Bus
 from backend.modules.matches.router import router as matches_router
+from backend.modules.matches.simulation_client import simulation_client
 from backend.modules.team.router import router as team_router
 
 
@@ -68,6 +69,7 @@ async def lifespan(app: FastAPI):
         await ensure_bus_catalog()
         yield
     finally:
+        await simulation_client.close()
         await engine.dispose()
         logger.info(
             "Application shutdown",

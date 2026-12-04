@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.logging import logger
 from backend.modules.matches import repository, rules, schemas
+from backend.modules.matches import simulation_client as simulation
 from backend.modules.matches.models import (
     Match,
     MatchShot,
@@ -47,6 +48,18 @@ class MatchShotConflictError(MatchServiceError):
 
 class MatchShotSequenceError(MatchServiceError):
     """Raised when shots are submitted out of order."""
+
+
+class MatchShotInProgressError(MatchServiceError):
+    """Raised while another simulation still owns the match."""
+
+
+class MatchSimulationUnavailableError(MatchServiceError):
+    """Raised when the simulation service cannot process a shot now."""
+
+
+class MatchSimulationFailedError(MatchServiceError):
+    """Raised when the simulation service returns an invalid result."""
 
 
 _match_random = SystemRandom()
@@ -116,14 +129,34 @@ def _shot_response(
     match: Match,
     shot: MatchShot,
 ) -> schemas.MatchShotResponse:
+    if (
+        shot.shot_key is None
+        or shot.angle is None
+        or shot.power is None
+        or shot.shot_type is None
+        or shot.simulation_status is None
+        or shot.ticks is None
+        or shot.simulated_ms is None
+    ):
+        raise repository.MatchShotReadError(
+            "Сохранённый результат удара повреждён"
+        )
     return schemas.MatchShotResponse(
         id=shot.id,
         match_key=match.match_key,
+        shot_key=shot.shot_key,
         sequence=shot.sequence,
+        angle=shot.angle,
+        power=shot.power,
+        shot_type=shot.shot_type,
+        ability_activation_ms=shot.ability_activation_ms,
         goal_scored=shot.goal_scored,
         objects_remaining=shot.objects_remaining,
         footballers_remaining=shot.footballers_remaining,
         status=shot.status,
+        simulation_status=shot.simulation_status,
+        ticks=shot.ticks,
+        simulated_ms=shot.simulated_ms,
         match_status=match.status,
         created_at=shot.created_at,
     )
@@ -370,12 +403,8 @@ async def get_match(
     )
     match = record.match
     await _ensure_match_available(db, match, attacker_id)
-    initial_state = await repository.get_match_shot(
-        db,
-        match.id,
-        rules.INITIAL_MATCH_SHOT_SEQUENCE,
-    )
-    if initial_state is not None:
+    last_shot = await repository.get_last_match_shot(db, match.id)
+    if last_shot is not None:
         logger.info(
             "Repeated match launch rejected",
             extra={
@@ -489,8 +518,9 @@ async def record_match_shot(
     match_key: UUID,
     attacker_id: int,
     payload: schemas.MatchShotCreateRequest,
+    simulator: simulation.ShotSimulator = simulation.simulation_client,
 ) -> schemas.MatchShotResponse:
-    """Persist one ordered client-side shot snapshot."""
+    """Simulate and atomically persist one authoritative ordered shot."""
 
     record = await repository.get_match_for_attacker(
         db,
@@ -499,42 +529,84 @@ async def record_match_shot(
         for_update=True,
     )
     match = record.match
+    existing_by_key = await repository.get_match_shot_by_key(
+        db,
+        payload.shot_key,
+    )
+    if existing_by_key is not None:
+        matches_payload = (
+            existing_by_key.match_id == match.id and
+            existing_by_key.sequence == payload.sequence and
+            existing_by_key.angle == payload.angle and
+            existing_by_key.power == payload.power and
+            existing_by_key.shot_type == payload.shot_type and
+            existing_by_key.ability_activation_ms ==
+                payload.ability_activation_ms
+        )
+        if not matches_payload:
+            raise MatchShotConflictError(
+                "Ключ удара уже использован с другими данными"
+            )
+        logger.info(
+            "Duplicate simulated shot accepted",
+            extra={
+                "event": "match.shot_idempotent",
+                "match_id": match.id,
+                "match_key": str(match.match_key),
+                "attacker_id": attacker_id,
+                "shot_id": existing_by_key.id,
+                "shot_key": str(existing_by_key.shot_key),
+                "shot_sequence": existing_by_key.sequence,
+            },
+        )
+        return _shot_response(match, existing_by_key)
+
     existing = await repository.get_match_shot(
         db,
         match.id,
         payload.sequence,
     )
     if existing is not None:
-        matches_payload = (
-            existing.goal_scored == payload.goal_scored and
-            existing.objects_remaining == payload.objects_remaining and
-            existing.footballers_remaining == payload.footballers_remaining
+        raise MatchShotConflictError(
+            "Удар с таким номером уже сохранён с другим ключом"
         )
-        if not matches_payload:
-            raise MatchShotConflictError(
-                "Удар с таким номером уже сохранён с другими данными"
-            )
-        logger.info(
-            "Duplicate match shot accepted",
-            extra={
-                "event": "match.shot_idempotent",
-                "match_id": match.id,
-                "match_key": str(match.match_key),
-                "attacker_id": attacker_id,
-                "shot_id": existing.id,
-                "shot_sequence": existing.sequence,
-                "shot_status": existing.status.value,
-            },
-        )
-        return _shot_response(match, existing)
 
     await _ensure_match_available(db, match, attacker_id)
+
+    now = datetime.now(UTC)
+    if match.processing_shot_key is not None:
+        started_at = match.processing_started_at
+        if started_at is None:
+            raise repository.MatchReadError(
+                "Состояние обработки удара повреждено"
+            )
+        comparison_now = now
+        if started_at.tzinfo is None:
+            comparison_now = now.replace(tzinfo=None)
+        processing_is_stale = (
+            comparison_now - started_at
+        ).total_seconds() >= rules.SHOT_PROCESSING_TIMEOUT_SECONDS
+        if not processing_is_stale:
+            raise MatchShotInProgressError(
+                "Предыдущий удар ещё обрабатывается"
+            )
+        logger.warning(
+            "Stale match shot claim replaced",
+            extra={
+                "event": "match.shot_claim_stale",
+                "match_id": match.id,
+                "match_key": str(match.match_key),
+                "stale_shot_key": str(match.processing_shot_key),
+                "stale_sequence": match.processing_sequence,
+            },
+        )
+
     last_shot = await repository.get_last_match_shot(
         db,
         match.id,
     )
     expected_sequence = (
-        rules.INITIAL_MATCH_SHOT_SEQUENCE
+        rules.FIRST_MATCH_SHOT_SEQUENCE
         if last_shot is None
         else last_shot.sequence + 1
     )
@@ -542,49 +614,152 @@ async def record_match_shot(
         raise MatchShotSequenceError(
             f"Ожидается удар с номером {expected_sequence}"
         )
-    if payload.sequence == rules.INITIAL_MATCH_SHOT_SEQUENCE:
-        try:
-            defense = schemas.DefenseSnapshot.model_validate(
-                match.defense_snapshot
-            )
-        except ValidationError as error:
-            raise repository.MatchReadError(
-                "Снимок защиты матча повреждён"
-            ) from error
-        expected_footballers = sum(
-            player.character_type_id is not None
-            for player in defense.players
-        )
-        if payload.footballers_remaining != expected_footballers:
+    needs_initial_state = (
+        payload.sequence == rules.FIRST_MATCH_SHOT_SEQUENCE
+        and last_shot is None
+    )
+    if payload.sequence == rules.FIRST_MATCH_SHOT_SEQUENCE:
+        source = {
+            "type": "defense",
+            "defense": match.defense_snapshot,
+        }
+    else:
+        if match.world_snapshot is None:
             raise MatchShotConflictError(
-                "Начальное количество футболистов не соответствует защите"
+                "Состояние мира для следующего удара отсутствует"
             )
-    elif last_shot is not None and (
-        payload.objects_remaining > last_shot.objects_remaining or
-        payload.footballers_remaining > last_shot.footballers_remaining
+        source = {
+            "type": "world_snapshot",
+            "world_snapshot": match.world_snapshot,
+        }
+
+    await repository.claim_match_shot(
+        db,
+        match,
+        shot_key=payload.shot_key,
+        sequence=payload.sequence,
+        started_at=now,
+    )
+
+    try:
+        simulated = await simulator.simulate_shot(
+            sequence=payload.sequence,
+            source=source,
+            angle=payload.angle,
+            power=payload.power,
+            shot_type=payload.shot_type,
+            ability_activation_ms=payload.ability_activation_ms,
+        )
+    except simulation.SimulationUnavailableError as error:
+        await repository.release_match_shot_claim(
+            db,
+            match.id,
+            payload.shot_key,
+        )
+        raise MatchSimulationUnavailableError(str(error)) from error
+    except (
+        simulation.SimulationRejectedError,
+        simulation.SimulationResponseError,
+    ) as error:
+        await repository.release_match_shot_claim(
+            db,
+            match.id,
+            payload.shot_key,
+        )
+        raise MatchSimulationFailedError(str(error)) from error
+
+    if (
+        simulated.sequence != payload.sequence
+        or simulated.world_snapshot.get("sequence") != payload.sequence
     ):
-        raise MatchShotConflictError(
-            "Количество оставшихся объектов и футболистов "
-            "не может увеличиваться"
+        await repository.release_match_shot_claim(
+            db,
+            match.id,
+            payload.shot_key,
+        )
+        raise MatchSimulationFailedError(
+            "Сервис симуляции вернул результат другого удара"
+        )
+
+    record = await repository.get_match_for_attacker(
+        db,
+        match_key,
+        attacker_id,
+        for_update=True,
+    )
+    match = record.match
+    if (
+        match.processing_shot_key != payload.shot_key
+        or match.processing_sequence != payload.sequence
+    ):
+        completed = await repository.get_match_shot_by_key(
+            db,
+            payload.shot_key,
+        )
+        if completed is not None and completed.match_id == match.id:
+            return _shot_response(match, completed)
+        raise MatchShotInProgressError(
+            "Право обработки удара уже перешло другому запросу"
+        )
+
+    previous_shot = await repository.get_last_match_shot(db, match.id)
+    if previous_shot is not None:
+        baseline_objects = previous_shot.objects_remaining
+        baseline_footballers = previous_shot.footballers_remaining
+    elif simulated.initial_result is not None:
+        baseline_objects = simulated.initial_result.objects_remaining
+        baseline_footballers = simulated.initial_result.footballers_remaining
+    else:
+        baseline_objects = None
+        baseline_footballers = None
+    if (
+        baseline_objects is not None
+        and baseline_footballers is not None
+        and (
+            simulated.result.objects_remaining > baseline_objects
+            or simulated.result.footballers_remaining >
+                baseline_footballers
+        )
+    ):
+        await repository.release_match_shot_claim(
+            db,
+            match.id,
+            payload.shot_key,
+        )
+        raise MatchSimulationFailedError(
+            "Сервис симуляции вернул возрастающее количество объектов"
         )
 
     completes_match = payload.sequence == rules.MAX_MATCH_SHOT_COUNT
-    shot_status = (
-        MatchShotStatus.START
-        if payload.sequence == rules.INITIAL_MATCH_SHOT_SEQUENCE
-        else MatchShotStatus.SHOT
-    )
+    initial_result = simulated.initial_result if needs_initial_state else None
     shot = await repository.create_match_shot(
         db,
         match,
         sequence=payload.sequence,
-        shot_status=shot_status,
-        goal_scored=payload.goal_scored,
-        objects_remaining=payload.objects_remaining,
-        footballers_remaining=payload.footballers_remaining,
-        next_status=(
-            MatchStatus.COMPLETED if completes_match else None
+        shot_status=MatchShotStatus.SHOT,
+        shot_key=payload.shot_key,
+        angle=payload.angle,
+        power=payload.power,
+        shot_type=payload.shot_type,
+        ability_activation_ms=payload.ability_activation_ms,
+        simulation_status=simulated.status,
+        ticks=simulated.ticks,
+        simulated_ms=simulated.simulated_ms,
+        goal_scored=simulated.result.goal_scored,
+        objects_remaining=simulated.result.objects_remaining,
+        footballers_remaining=simulated.result.footballers_remaining,
+        world_snapshot=simulated.world_snapshot,
+        initial_objects=(
+            initial_result.objects_remaining
+            if initial_result is not None
+            else None
         ),
+        initial_footballers=(
+            initial_result.footballers_remaining
+            if initial_result is not None
+            else None
+        ),
+        next_status=MatchStatus.COMPLETED if completes_match else None,
         completed_at=datetime.now(UTC) if completes_match else None,
     )
     logger.info(
@@ -596,11 +771,16 @@ async def record_match_shot(
             "attacker_id": attacker_id,
             "defender_id": match.defender_id,
             "shot_id": shot.id,
+            "shot_key": str(shot.shot_key),
             "shot_sequence": shot.sequence,
+            "shot_type": shot.shot_type.value,
+            "ability_activation_ms": shot.ability_activation_ms,
             "shot_status": shot.status.value,
             "goal_scored": shot.goal_scored,
             "objects_remaining": shot.objects_remaining,
             "footballers_remaining": shot.footballers_remaining,
+            "simulation_status": shot.simulation_status.value,
+            "simulation_ticks": shot.ticks,
             "match_status": match.status.value,
         },
     )

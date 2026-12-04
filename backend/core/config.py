@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     email_code_max_attempts: int = 5
     email_code_max_sends_per_hour: int = 5
     registration_token_expire_minutes: int = 15
+    simulation_service_url: str = "http://127.0.0.1:3000"
+    simulation_timeout_seconds: float = 15.0
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_DIR / ".env",
