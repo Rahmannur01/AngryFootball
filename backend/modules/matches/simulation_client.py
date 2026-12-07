@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol, Self
+from typing import Any, Literal, Protocol, Self
 
 import httpx
 from pydantic import (
@@ -56,6 +56,8 @@ class SimulationShotResponse(BaseModel):
         ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
         le=rules.MAX_MATCH_SHOT_COUNT,
     )
+    world_source: Literal["client", "server"]
+    post_hit: bool
     status: MatchShotSimulationStatus
     ticks: PositiveInt
     simulated_ms: float = Field(gt=0, allow_inf_nan=False)
@@ -83,6 +85,7 @@ class ShotSimulator(Protocol):
         power: float,
         shot_type: MatchShotType = MatchShotType.NORMAL,
         ability_activation_ms: float | None = None,
+        client_world: dict[str, Any] | None = None,
     ) -> SimulationShotResponse: ...
 
 
@@ -111,10 +114,12 @@ class SimulationClient:
         power: float,
         shot_type: MatchShotType = MatchShotType.NORMAL,
         ability_activation_ms: float | None = None,
+        client_world: dict[str, Any] | None = None,
     ) -> SimulationShotResponse:
         payload = {
             "sequence": sequence,
             "source": source,
+            "client_world": client_world,
             "shot": {
                 "angle": angle,
                 "power": power,

@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
@@ -101,6 +101,32 @@ class MatchHistoryResponse(BaseModel):
     matches: list[MatchHistoryItemResponse]
 
 
+class ClientWorldEntityState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    destroyed: bool
+    hp: float = Field(ge=0, allow_inf_nan=False)
+
+
+class ClientWorldBodyState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+    angle: float = Field(allow_inf_nan=False)
+
+
+class ClientWorldSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sequence: int = Field(
+        ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
+        le=rules.MAX_MATCH_SHOT_COUNT,
+    )
+    entities: dict[str, ClientWorldEntityState]
+    bodies: dict[str, ClientWorldBodyState]
+
+
 class MatchShotCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -122,6 +148,7 @@ class MatchShotCreateRequest(BaseModel):
         le=rules.MAX_SHOT_ABILITY_ACTIVATION_MS,
         allow_inf_nan=False,
     )
+    client_world: ClientWorldSnapshot
 
     @model_validator(mode="after")
     def validate_shot_ability(self) -> Self:
@@ -137,6 +164,8 @@ class MatchShotCreateRequest(BaseModel):
             raise ValueError(
                 "Момент активации допустим только для взрывного удара"
             )
+        if self.client_world.sequence != self.sequence:
+            raise ValueError("Состояние клиента относится к другому удару")
         return self
 
 
@@ -148,11 +177,13 @@ class MatchShotResponse(BaseModel):
         ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
         le=rules.MAX_MATCH_SHOT_COUNT,
     )
+    world_source: Literal["client", "server"]
     angle: float
     power: float = Field(ge=0, le=1)
     shot_type: MatchShotType
     ability_activation_ms: float | None = Field(default=None, ge=0)
     goal_scored: bool
+    post_hit: bool
     objects_remaining: int = Field(ge=0)
     footballers_remaining: int = Field(
         ge=0,
@@ -163,4 +194,5 @@ class MatchShotResponse(BaseModel):
     ticks: PositiveInt
     simulated_ms: float = Field(gt=0)
     match_status: MatchStatus
+    authoritative_state: dict[str, Any] | None = None
     created_at: datetime

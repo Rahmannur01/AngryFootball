@@ -49,6 +49,7 @@ class JsonFormatter(logging.Formatter):
         "shot_sequence",
         "shot_status",
         "goal_scored",
+        "post_hit",
         "objects_remaining",
         "footballers_remaining",
         "excluded_recent",

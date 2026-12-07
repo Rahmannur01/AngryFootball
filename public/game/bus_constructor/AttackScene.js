@@ -105,7 +105,9 @@ class AttackScene extends Phaser.Scene {
             goal: this.footballGoal,
             requiredPlayers: this.lineup.count,
             onBeforeBallReturn: (statistics, shot) =>
-                this.recordCompletedShot(statistics, shot)
+                this.recordCompletedShot(statistics, shot),
+            onShotSaveFailed: (error) =>
+                this.handleShotSaveFailure(error)
         });
 
         if (!this.busTest.start()) {
@@ -115,11 +117,9 @@ class AttackScene extends Phaser.Scene {
         this.hideConstructorControls();
         this.showAttackHud();
         this.setupMatchResult();
-        this.busTest.ballControls?.setGameFinished(true);
         this.events.once('shutdown', this.shutdown, this);
 
         this.initializeAttackStatistics();
-        this.busTest.ballControls?.setGameFinished(false);
         window.busGameReady = true;
         window.dispatchEvent(new Event('busgame:ready'));
     }
@@ -151,6 +151,22 @@ class AttackScene extends Phaser.Scene {
         return savedShot;
     }
 
+    handleShotSaveFailure(error) {
+        console.error('Матч остановлен после трёх ошибок сервера:', error);
+
+        const overlay = document.getElementById('game-loading');
+        const message = document.getElementById('game-loading-message');
+        const home = document.getElementById('game-loading-home');
+        if (!overlay || !message || !home) return;
+
+        message.textContent =
+            'Не удалось сохранить удар после трёх попыток. Матч завершён.';
+        home.hidden = false;
+        overlay.classList.remove('game-loading--blocked');
+        overlay.classList.add('game-loading--error');
+        overlay.hidden = false;
+    }
+
     async saveShotStatistics(sequence, shot) {
         if (!shot?.shot_key) {
             throw new Error('Параметры текущего удара отсутствуют');
@@ -163,10 +179,10 @@ class AttackScene extends Phaser.Scene {
                 angle: shot.angle,
                 power: shot.power,
                 shot_type: shot.shot_type,
-                ability_activation_ms: shot.ability_activation_ms
+                ability_activation_ms: shot.ability_activation_ms,
+                client_world: shot.client_world
             }
         );
-        console.log('Результат серверной симуляции сохранён:', savedShot);
         return savedShot;
     }
 

@@ -19,8 +19,19 @@ def test_simulation_client_validates_successful_response() -> None:
                 "type": "bomb",
                 "ability_activation_ms": 750,
             }
+            assert request_payload["client_world"] == {
+                "sequence": 1,
+                "entities": {
+                    "footballer:1": {"destroyed": False, "hp": 2},
+                },
+                "bodies": {
+                    "footballer:1:body": {"x": 10, "y": 20, "angle": 0},
+                },
+            }
             payload = {
                 "sequence": 1,
+                "world_source": "client",
+                "post_hit": True,
                 "status": "settled",
                 "ticks": 241,
                 "simulated_ms": 4016.667,
@@ -55,11 +66,25 @@ def test_simulation_client_validates_successful_response() -> None:
                 power=0.86,
                 shot_type=MatchShotType.BOMB,
                 ability_activation_ms=750,
+                client_world={
+                    "sequence": 1,
+                    "entities": {
+                        "footballer:1": {"destroyed": False, "hp": 2},
+                    },
+                    "bodies": {
+                        "footballer:1:body": {
+                            "x": 10,
+                            "y": 20,
+                            "angle": 0,
+                        },
+                    },
+                },
             )
         finally:
             await client.close()
 
         assert response.status == MatchShotSimulationStatus.SETTLED
+        assert response.post_hit is True
         assert response.result.goal_scored is True
         assert response.world_snapshot["sequence"] == 1
 

@@ -56,6 +56,13 @@ class MatchShotType(StrEnum):
     BOMB = "bomb"
 
 
+class MatchWorldSource(StrEnum):
+    """World selected as authoritative after a simulated shot."""
+
+    CLIENT = "client"
+    SERVER = "server"
+
+
 class Match(Base):
     """An attack bound to an immutable defense snapshot."""
 
@@ -75,6 +82,18 @@ class Match(Base):
     defense_snapshot: Mapped[dict[str, Any]] = mapped_column(SNAPSHOT_TYPE)
     world_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
         SNAPSHOT_TYPE,
+        default=None,
+    )
+    world_source: Mapped[MatchWorldSource | None] = mapped_column(
+        SQLAlchemyEnum(
+            MatchWorldSource,
+            name="match_world_source",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=lambda enum_class: [
+                source.value for source in enum_class
+            ],
+        ),
         default=None,
     )
     processing_shot_key: Mapped[UUID | None] = mapped_column(
@@ -178,6 +197,7 @@ class MatchShot(Base):
         ),
     )
     goal_scored: Mapped[bool] = mapped_column(default=False)
+    post_hit: Mapped[bool] = mapped_column(default=False)
     objects_remaining: Mapped[int]
     footballers_remaining: Mapped[int]
     shot_key: Mapped[UUID | None] = mapped_column(

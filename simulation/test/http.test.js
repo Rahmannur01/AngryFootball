@@ -44,6 +44,8 @@ test('successful simulations print one compact summary', async (context) => {
         async simulateShot() {
             return {
                 sequence: 3,
+                world_source: 'server',
+                post_hit: true,
                 status: 'settled',
                 ticks: 292,
                 simulated_ms: 4_866.667,
@@ -77,10 +79,92 @@ test('successful simulations print one compact summary', async (context) => {
 
     assert.equal(response.status, 200);
     assert.equal(messages.length, 1);
-    assert.match(messages[0], /^\[simulation\] shot=3 /);
-    assert.match(messages[0], /source=world_snapshot/);
-    assert.match(messages[0], /footballers=9/);
-    assert.match(messages[0], /world_ms=4866\.667/);
-    assert.match(messages[0], /processing_ms=\d+\.\d{3}$/);
+    assert.equal(
+        messages[0],
+        '[simulation] shot=3 diff=unavailable goal=false post_hit=true ' +
+        'saved=server'
+    );
+});
+
+test('world comparison is logged without changing the response', async (context) => {
+    const messages = [];
+    const simulatedResult = {
+        sequence: 1,
+        world_source: 'client',
+        post_hit: false,
+        status: 'settled',
+        ticks: 60,
+        simulated_ms: 1_000,
+        result: {
+            goal_scored: false,
+            objects_remaining: 0,
+            footballers_remaining: 1
+        },
+        initial_comparison_state: {
+            entities: [{
+                id: 'footballer:1',
+                kind: 'character',
+                destroyed: false,
+                hp: 2,
+                max_hp: 2
+            }],
+            bodies: [{ id: 'footballer:1:body', x: 0, y: 0, angle: 0 }]
+        },
+        comparison_state: {
+            entities: [{
+                id: 'footballer:1',
+                kind: 'character',
+                destroyed: false,
+                hp: 2,
+                max_hp: 2
+            }],
+            bodies: [{ id: 'footballer:1:body', x: 0, y: 0, angle: 0 }]
+        }
+    };
+    const server = createHttpServer({
+        simulationService: {
+            async simulateShot() {
+                return simulatedResult;
+            }
+        },
+        logger: {
+            info: message => messages.push(message),
+            error: () => { }
+        }
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(() => server.close());
+
+    const address = server.address();
+    const response = await fetch(
+        `http://127.0.0.1:${address.port}/simulate/shot`,
+        {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                sequence: 1,
+                source: { type: 'defense' },
+                shot: { angle: -0.5, power: 1 },
+                client_world: {
+                    sequence: 1,
+                    entities: {
+                        'footballer:1': { destroyed: false, hp: 2 }
+                    },
+                    bodies: {
+                        'footballer:1:body': { x: 0, y: 0, angle: 0 }
+                    }
+                }
+            })
+        }
+    );
+
+    assert.deepEqual(await response.json(), simulatedResult);
+    assert.deepEqual(messages, [
+        '[simulation] shot=1 diff_objects=0 diff_footballers=0 ' +
+        'diff_hp_avg=0 diff_hp_max=0 ' +
+        'diff_position_avg_px=0 structure_errors=0 goal=false ' +
+        'post_hit=false saved=client'
+    ]);
 });
 

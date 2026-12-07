@@ -148,14 +148,54 @@ class GameApi {
         return this.validateMatch(payload, matchKey);
     }
 
+    validateAuthoritativeState(state, sequence) {
+        if (!state || typeof state !== 'object' ||
+            state.sequence !== sequence ||
+            !state.entities || typeof state.entities !== 'object' ||
+            Array.isArray(state.entities) ||
+            !state.bodies || typeof state.bodies !== 'object' ||
+            Array.isArray(state.bodies)) {
+            return false;
+        }
+
+        const entitiesValid = Object.values(state.entities).every(entity => {
+            if (!entity || typeof entity !== 'object' || Array.isArray(entity)) {
+                return false;
+            }
+            const keys = Object.keys(entity);
+            if (keys.length !== 1) return false;
+            if (keys[0] === 'destroyed') return entity.destroyed === true;
+            return keys[0] === 'hp' &&
+                Number.isFinite(entity.hp) && entity.hp > 0;
+        });
+        const bodiesValid = Object.values(state.bodies).every(body => (
+            body && typeof body === 'object' &&
+            Object.keys(body).length === 3 &&
+            Number.isFinite(body.x) &&
+            Number.isFinite(body.y) &&
+            Number.isFinite(body.angle)
+        ));
+
+        return entitiesValid && bodiesValid;
+    }
+
     validateMatchShot(payload, matchKey, shot) {
         if (payload?.match_key !== matchKey) {
             throw new Error('Сервер вернул другой идентификатор матча');
         }
 
+        const authoritativeStateMatches =
+            this.validateAuthoritativeState(
+                payload?.authoritative_state,
+                shot.sequence
+            ) || (
+                payload?.authoritative_state === null &&
+                payload?.match_status === 'completed'
+            );
         const responseMatches =
             payload.shot_key === shot.shot_key &&
             payload.sequence === shot.sequence &&
+            ['client', 'server'].includes(payload.world_source) &&
             payload.status === 'shot' &&
             payload.angle === shot.angle &&
             payload.power === shot.power &&
@@ -167,11 +207,13 @@ class GameApi {
             Number.isFinite(payload.simulated_ms) &&
             payload.simulated_ms > 0 &&
             typeof payload.goal_scored === 'boolean' &&
+            typeof payload.post_hit === 'boolean' &&
             Number.isInteger(payload.objects_remaining) &&
             payload.objects_remaining >= 0 &&
             Number.isInteger(payload.footballers_remaining) &&
             payload.footballers_remaining >= 0 &&
-            payload.footballers_remaining <= 10;
+            payload.footballers_remaining <= 10 &&
+            authoritativeStateMatches;
 
         if (!responseMatches) {
             throw new Error('Сервер сохранил другую статистику удара');
@@ -211,6 +253,9 @@ class GameApi {
         ) {
             throw new TypeError('Некорректный момент активации удара');
         }
+        if (!this.validateClientWorld(shot.client_world, shot.sequence)) {
+            throw new TypeError('Некорректное состояние мира клиента');
+        }
 
         const payload = await this.request(
             `/api/matches/${encodeURIComponent(matchKey)}/shots`,
@@ -224,6 +269,37 @@ class GameApi {
         );
 
         return this.validateMatchShot(payload, matchKey, shot);
+    }
+
+    validateClientWorld(world, sequence) {
+        if (!world || typeof world !== 'object' ||
+            Array.isArray(world) || world.sequence !== sequence ||
+            !world.entities || typeof world.entities !== 'object' ||
+            Array.isArray(world.entities) ||
+            !world.bodies || typeof world.bodies !== 'object' ||
+            Array.isArray(world.bodies)) {
+            return false;
+        }
+
+        const entitiesValid = Object.entries(world.entities).every(
+            ([id, entity]) => id.length > 0 &&
+                entity && typeof entity === 'object' &&
+                !Array.isArray(entity) &&
+                Object.keys(entity).length === 2 &&
+                typeof entity.destroyed === 'boolean' &&
+                Number.isFinite(entity.hp) && entity.hp >= 0
+        );
+        const bodiesValid = Object.entries(world.bodies).every(
+            ([id, body]) => id.length > 0 &&
+                body && typeof body === 'object' &&
+                !Array.isArray(body) &&
+                Object.keys(body).length === 3 &&
+                Number.isFinite(body.x) &&
+                Number.isFinite(body.y) &&
+                Number.isFinite(body.angle)
+        );
+
+        return entitiesValid && bodiesValid;
     }
 
     async getBus() {

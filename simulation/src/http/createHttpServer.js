@@ -2,6 +2,7 @@ import http from 'node:http';
 import Matter from 'matter-js';
 import { MAX_REQUEST_BYTES } from '../config.js';
 import { SimulationError } from '../errors.js';
+import { compareClientWorld } from '../simulation/ClientWorldComparator.js';
 
 const JSON_HEADERS = Object.freeze({
     'content-type': 'application/json; charset=utf-8',
@@ -13,28 +14,38 @@ function sendJson(response, status, payload) {
     response.end(JSON.stringify(payload));
 }
 
-function formatNumber(value, digits = 3) {
-    return Number.isFinite(value) ? Number(value).toFixed(digits) : 'n/a';
-}
+function logWorldComparison(logger, payload, result) {
+    if (!payload?.client_world) {
+        logger.info?.(
+            `[simulation] shot=${result.sequence} diff=unavailable ` +
+            `goal=${result.result?.goal_scored === true} ` +
+            `post_hit=${result.post_hit === true} ` +
+            `saved=${result.world_source ?? 'server'}`
+        );
+        return;
+    }
 
-function logCompletedShot(logger, payload, result, processingMs) {
-    const source = payload?.source?.type ?? (payload?.world ? 'world' : 'unknown');
-    const goal = result?.result?.goal_scored ? 'yes' : 'no';
+    const comparison = compareClientWorld({
+        clientWorld: payload.client_world,
+        initialState: result.initial_comparison_state,
+        serverState: result.comparison_state
+    });
+    const destruction = comparison.destruction;
+    const objectsDifference =
+        destruction.client_objects - destruction.server_objects;
+    const footballersDifference =
+        destruction.client_footballers - destruction.server_footballers;
     logger.info?.(
-        '[simulation] ' +
-        `shot=${result?.sequence ?? payload?.sequence ?? 'n/a'} ` +
-        `source=${source} ` +
-        `type=${payload?.shot?.type ?? 'normal'} ` +
-        `angle=${formatNumber(payload?.shot?.angle, 4)} ` +
-        `power=${formatNumber(payload?.shot?.power, 4)} ` +
-        `ability_ms=${formatNumber(payload?.shot?.ability_activation_ms)} ` +
-        `status=${result?.status ?? 'unknown'} ` +
-        `goal=${goal} ` +
-        `objects=${result?.result?.objects_remaining ?? 'n/a'} ` +
-        `footballers=${result?.result?.footballers_remaining ?? 'n/a'} ` +
-        `ticks=${result?.ticks ?? 'n/a'} ` +
-        `world_ms=${formatNumber(result?.simulated_ms)} ` +
-        `processing_ms=${formatNumber(processingMs)}`
+        `[simulation] shot=${result.sequence} ` +
+        `diff_objects=${objectsDifference} ` +
+        `diff_footballers=${footballersDifference} ` +
+        `diff_hp_avg=${comparison.footballer_health.average_extra_damage} ` +
+        `diff_hp_max=${comparison.footballer_health.max_extra_damage} ` +
+        `diff_position_avg_px=${comparison.positions.average_difference_px} ` +
+        `structure_errors=${comparison.structure_errors.length} ` +
+        `goal=${result.result?.goal_scored === true} ` +
+        `post_hit=${result.post_hit === true} ` +
+        `saved=${result.world_source}`
     );
 }
 
@@ -80,14 +91,8 @@ export function createHttpServer({ simulationService, logger = console }) {
 
             if (request.method === 'POST' && url.pathname === '/simulate/shot') {
                 const payload = await readJson(request);
-                const startedAt = performance.now();
                 const result = await simulationService.simulateShot(payload);
-                logCompletedShot(
-                    logger,
-                    payload,
-                    result,
-                    performance.now() - startedAt
-                );
+                logWorldComparison(logger, payload, result);
                 sendJson(response, 200, result);
                 return;
             }

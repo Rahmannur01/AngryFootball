@@ -69,5 +69,41 @@ export class StateSerializer {
 
         return { entities, bodies };
     }
+
+    serializeComparison(context) {
+        const entities = [];
+        const bodies = [];
+
+        for (const entity of context.entities.values()) {
+            if (entity.health) {
+                entities.push({
+                    id: entity.id,
+                    kind: entity.kind,
+                    destroyed: entity.destroyed === true,
+                    hp: round(entity.health.current),
+                    max_hp: round(entity.health.max)
+                });
+            }
+
+            if (entity.destroyed) continue;
+            for (const [bodyId, body] of entity.bodies) {
+                if (body.isStatic || body.isSensor) continue;
+                bodies.push({
+                    id: bodyId,
+                    x: round(body.position.x),
+                    y: round(body.position.y),
+                    angle: round(body.angle),
+                    velocity_x: round(body.velocity.x),
+                    velocity_y: round(body.velocity.y),
+                    angular_velocity: round(body.angularVelocity),
+                    is_sleeping: body.isSleeping === true
+                });
+            }
+        }
+
+        entities.sort((left, right) => left.id.localeCompare(right.id));
+        bodies.sort((left, right) => left.id.localeCompare(right.id));
+        return { entities, bodies };
+    }
 }
 

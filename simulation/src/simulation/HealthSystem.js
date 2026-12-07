@@ -119,20 +119,45 @@ export class HealthSystem {
 
     consider(hits, target, sourceBody, speed) {
         if (!target?.health || target.destroyed || speed < MIN_IMPACT_SPEED) return;
-        const damage = speed * DAMAGE_PER_SPEED * sourceMultiplier(sourceBody);
+        const damageMultiplier = sourceMultiplier(sourceBody);
+        const damage = speed * DAMAGE_PER_SPEED * damageMultiplier;
         if (damage <= 0) return;
         const current = hits.get(target.id);
-        if (!current || damage > current.damage) hits.set(target.id, { target, damage, speed });
+        if (!current || damage > current.damage) {
+            const sourceMetadata = rootBody(sourceBody).plugin?.simulation;
+            hits.set(target.id, {
+                target,
+                damage,
+                damageMultiplier,
+                speed,
+                sourceEntityId: sourceMetadata?.entityId ??
+                    sourceMetadata?.id ?? null,
+                sourceKind: sourceMetadata?.kind ?? 'environment'
+            });
+        }
     }
 
-    applyHit({ target, damage, speed }) {
+    applyHit({
+        target,
+        damage,
+        damageMultiplier,
+        speed,
+        sourceEntityId,
+        sourceKind
+    }) {
+        const hpBefore = target.health.current;
         target.health.current = Math.max(0, target.health.current - damage);
         this.events.push({
             tick: this.tick,
             type: 'damage',
             entity_id: target.id,
+            entity_kind: target.kind,
+            source_entity_id: sourceEntityId,
+            source_kind: sourceKind,
             amount: damage,
             impact_speed: speed,
+            damage_multiplier: damageMultiplier,
+            hp_before: hpBefore,
             hp: target.health.current
         });
         if (target.health.current > 0) return;

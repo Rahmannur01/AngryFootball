@@ -14,6 +14,19 @@ const SOURCE_MULTIPLIERS = Object.freeze({
     environment: 0.35
 });
 
+function applyPhaserScale(body, scaleX, scaleY) {
+    if (scaleX === 1 && scaleY === 1) return;
+
+    // Matter Game Object scaleX / scaleY setters first remove the previous
+    // complete scale and then apply both current axes. Phaser's setScale(x,y)
+    // invokes those setters in this order, so reproduce the same operations
+    // rather than applying one mathematically-equivalent Body.scale call.
+    Body.scale(body, 1, 1);
+    Body.scale(body, scaleX, 1);
+    Body.scale(body, 1 / scaleX, 1);
+    Body.scale(body, scaleX, scaleY);
+}
+
 function bodyOptions(config) {
     return {
         ...config.physics,
@@ -37,15 +50,26 @@ function createMatterBody(config) {
             body = Bodies.polygon(config.x, config.y, shape.sides, shape.radius, options);
             break;
         case 'vertices':
-            body = Bodies.fromVertices(config.x, config.y, [shape.vertices], options, true);
+            // Phaser's Matter SetBody component passes the vertex array
+            // directly and defaults flagInternal to false, removeCollinear to
+            // 0.01 and minimumArea to 10. Keep the headless construction call
+            // identical so concave ragdolls and the goal expose the same
+            // collision edges as the browser.
+            body = Bodies.fromVertices(
+                config.x,
+                config.y,
+                shape.vertices,
+                options,
+                false,
+                0.01,
+                10
+            );
             break;
         default:
             throw new Error(`Unsupported shape: ${shape.type}`);
     }
 
-    if (config.scale.x !== 1 || config.scale.y !== 1) {
-        Body.scale(body, config.scale.x, config.scale.y);
-    }
+    applyPhaserScale(body, config.scale.x, config.scale.y);
     Body.setAngle(body, config.angle);
     if (!body.isStatic) {
         Body.setVelocity(body, config.velocity);
@@ -59,12 +83,45 @@ function addBounds(world, bounds) {
     if (!bounds) return;
     const { x, y, width, height, thickness } = bounds;
     const half = thickness / 2;
-    const options = { isStatic: true, label: 'world-boundary' };
+
+    // Phaser Matter World#setBounds creates walls in left, right, top,
+    // bottom order. Its side walls extend through both corners, while the
+    // horizontal walls keep the requested world width. Body insertion order
+    // is significant to Matter's solver, so mirror the browser exactly.
+    const options = {
+        isStatic: true,
+        friction: 0,
+        frictionStatic: 0
+    };
     Composite.add(world, [
-        Bodies.rectangle(x + width / 2, y - half, width + thickness * 2, thickness, options),
-        Bodies.rectangle(x + width / 2, y + height + half, width + thickness * 2, thickness, options),
-        Bodies.rectangle(x - half, y + height / 2, thickness, height, options),
-        Bodies.rectangle(x + width + half, y + height / 2, thickness, height, options)
+        Bodies.rectangle(
+            x - half,
+            y + height / 2,
+            thickness,
+            height + thickness * 2,
+            options
+        ),
+        Bodies.rectangle(
+            x + width + half,
+            y + height / 2,
+            thickness,
+            height + thickness * 2,
+            options
+        ),
+        Bodies.rectangle(
+            x + width / 2,
+            y - half,
+            width,
+            thickness,
+            options
+        ),
+        Bodies.rectangle(
+            x + width / 2,
+            y + height + half,
+            width,
+            thickness,
+            options
+        )
     ]);
 }
 
@@ -85,8 +142,99 @@ export class WorldFactory {
         const bodyToEntity = new Map();
         const bodiesByExternalId = new Map();
         const constraints = new Map();
+        const pendingConstraints = [...config.constraints];
+        let ball = null;
+        let ballEntity = null;
+        let goalSensor = null;
+        let currentEntityId = null;
+
+        const addGoalSensor = () => {
+            if (goalSensor || !config.goal) return;
+
+            const { sensor } = config.goal;
+            goalSensor = Bodies.rectangle(
+                sensor.x,
+                sensor.y,
+                sensor.width,
+                sensor.height,
+                {
+                    isStatic: true,
+                    isSensor: true,
+                    label: 'goal-sensor'
+                }
+            );
+            goalSensor.plugin.simulation = {
+                id: 'goal:sensor',
+                kind: 'environment',
+                dealsImpactDamage: false
+            };
+            Composite.add(engine.world, goalSensor);
+        };
+
+        const addBall = () => {
+            if (ball) return;
+
+            // The browser creates the scoring sensor immediately before the
+            // ball. It must also never become an impact-damage source.
+            addGoalSensor();
+            ball = new Ball(config.ball);
+            Composite.add(engine.world, ball.body);
+            ballEntity = {
+                id: ball.id,
+                kind: 'ball',
+                tag: 'ball',
+                bodies: new Map([[ball.id, ball.body]]),
+                health: null,
+                affectsSettlement: true,
+                countsAsObject: false,
+                countsAsFootballer: false,
+                destroyed: false
+            };
+            entities.set(ball.id, ballEntity);
+            bodyToEntity.set(ball.body.id, ballEntity);
+        };
+
+        const addReadyConstraints = () => {
+            for (let index = 0; index < pendingConstraints.length;) {
+                const item = pendingConstraints[index];
+                const bodyA = bodiesByExternalId.get(item.bodyA);
+                const bodyB = bodiesByExternalId.get(item.bodyB);
+                if (!bodyA || !bodyB) {
+                    index += 1;
+                    continue;
+                }
+
+                const constraint = Constraint.create({
+                    bodyA,
+                    bodyB,
+                    pointA: item.pointA,
+                    pointB: item.pointB,
+                    length: item.length,
+                    stiffness: item.stiffness,
+                    damping: item.damping,
+                    label: item.id
+                });
+                constraint.plugin.simulation = { id: item.id };
+                constraints.set(item.id, constraint);
+                Composite.add(engine.world, constraint);
+                pendingConstraints.splice(index, 1);
+            }
+        };
 
         for (const item of config.bodies) {
+            if (
+                currentEntityId !== null &&
+                item.entityId !== currentEntityId
+            ) {
+                addReadyConstraints();
+            }
+
+            // The browser creates the ball after the goal and before the
+            // goalkeeper. Matter's solver order is sensitive to insertion
+            // order, so preserve the same sequence in the headless world.
+            if (!ball && item.tag === 'goalkeeper') addBall();
+            currentEntityId = item.entityId;
+
             const body = createMatterBody(item);
             body.plugin.simulation = {
                 id: item.id,
@@ -121,43 +269,25 @@ export class WorldFactory {
             Composite.add(engine.world, body);
         }
 
-        for (const item of config.constraints) {
-            const bodyA = bodiesByExternalId.get(item.bodyA);
-            const bodyB = bodiesByExternalId.get(item.bodyB);
-            const constraint = Constraint.create({
-                bodyA,
-                bodyB,
-                pointA: item.pointA,
-                pointB: item.pointB,
-                length: item.length,
-                stiffness: item.stiffness,
-                damping: item.damping,
-                label: item.id
-            });
-            constraint.plugin.simulation = { id: item.id };
-            constraints.set(item.id, constraint);
-            Composite.add(engine.world, constraint);
+        // Phaser creates both shoulder constraints after all three bodies of
+        // a ragdoll. Entity transitions above preserve that same sequence.
+        addReadyConstraints();
+
+        if (pendingConstraints.length > 0) {
+            throw new Error(
+                `Unresolved constraints: ${pendingConstraints
+                    .map((item) => item.id)
+                    .join(', ')}`
+            );
         }
 
-        const ball = new Ball(config.ball);
-        Composite.add(engine.world, ball.body);
-        const ballEntity = {
-            id: ball.id,
-            kind: 'ball',
-            tag: 'ball',
-            bodies: new Map([[ball.id, ball.body]]),
-            health: null,
-            affectsSettlement: true,
-            countsAsObject: false,
-            countsAsFootballer: false,
-            destroyed: false
-        };
-        entities.set(ball.id, ballEntity);
-        bodyToEntity.set(ball.body.id, ballEntity);
+        // Generic physical-world requests may not contain a goalkeeper.
+        if (!ball) addBall();
 
         const context = {
             engine,
             ball,
+            goalSensor,
             entities,
             bodyToEntity,
             bodiesByExternalId,

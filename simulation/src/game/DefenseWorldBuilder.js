@@ -24,8 +24,6 @@ const GOAL = Object.freeze({
     scaleY: 0.20,
     textureWidth: 794,
     textureHeight: 963,
-    colliderCenterX: 463.815976,
-    colliderCenterY: 432.779756,
     colliderShiftLeft: 40,
     colliderLiftY: 45,
     sensorLeft: 170,
@@ -40,6 +38,80 @@ const GOAL = Object.freeze({
         { x: 695, y: 920 },
         { x: 406.25, y: 276.25 }
     ]
+});
+
+const interpolateY = (start, end, targetX) => (
+    start.y + (end.y - start.y) *
+        (targetX - start.x) / (end.x - start.x)
+);
+
+// The separate upper post uses unshifted sprite coordinates. The legacy
+// correction remains local to the large frame collider.
+const GOAL_POST_COLLIDER_END_X = GOAL.sensorRight;
+const GOAL_POST_COLLIDER_BASE_VERTICES = Object.freeze([
+    GOAL.vertices[0],
+    GOAL.vertices[1],
+    Object.freeze({
+        x: GOAL_POST_COLLIDER_END_X,
+        y: interpolateY(
+            GOAL.vertices[1],
+            GOAL.vertices[2],
+            GOAL_POST_COLLIDER_END_X
+        )
+    }),
+    Object.freeze({
+        x: GOAL_POST_COLLIDER_END_X,
+        y: interpolateY(
+            GOAL.vertices[0],
+            GOAL.vertices[5],
+            GOAL_POST_COLLIDER_END_X
+        )
+    })
+]);
+
+function polygonCentroid(vertices) {
+    let twiceArea = 0;
+    let weightedX = 0;
+    let weightedY = 0;
+
+    vertices.forEach((current, index) => {
+        const next = vertices[(index + 1) % vertices.length];
+        const cross = current.x * next.y - next.x * current.y;
+        twiceArea += cross;
+        weightedX += (current.x + next.x) * cross;
+        weightedY += (current.y + next.y) * cross;
+    });
+
+    return {
+        x: weightedX / (3 * twiceArea),
+        y: weightedY / (3 * twiceArea)
+    };
+}
+
+const GOAL_POST_COLLIDER_VERTICES = Object.freeze(
+    GOAL_POST_COLLIDER_BASE_VERTICES.map((vertex) => Object.freeze({
+        x: vertex.x,
+        y: vertex.y
+    }))
+);
+const GOAL_FRAME_VERTICES = Object.freeze([
+    Object.freeze({
+        x: GOAL_POST_COLLIDER_VERTICES[2].x + GOAL.colliderShiftLeft,
+        y: GOAL_POST_COLLIDER_VERTICES[2].y + GOAL.colliderLiftY
+    }),
+    GOAL.vertices[2],
+    GOAL.vertices[3],
+    GOAL.vertices[4],
+    GOAL.vertices[5],
+    Object.freeze({
+        x: GOAL_POST_COLLIDER_VERTICES[3].x + GOAL.colliderShiftLeft,
+        y: GOAL_POST_COLLIDER_VERTICES[3].y + GOAL.colliderLiftY
+    })
+]);
+// Matter/poly-decomp's compound center for GOAL_FRAME_VERTICES.
+const GOAL_FRAME_COLLIDER_CENTER = Object.freeze({
+    x: 463.31254701002166,
+    y: 405.34313317324234
 });
 
 function scaleValue(value, fallback = 1) {
@@ -131,7 +203,8 @@ export class DefenseWorldBuilder {
                     id: 'ball',
                     x: 350,
                     y: 900,
-                    radius: 33.15,
+                    radius: 51,
+                    scale: { x: 0.65, y: 0.65 },
                     maxSpeed: 38,
                     physics: {
                         friction: 0.1,
@@ -262,10 +335,12 @@ export class DefenseWorldBuilder {
 
     createGoal(bodies) {
         const frameOffsetX = (
-            GOAL.colliderCenterX - GOAL.colliderShiftLeft - GOAL.textureWidth * 0.62
+            GOAL_FRAME_COLLIDER_CENTER.x - GOAL.colliderShiftLeft -
+                GOAL.textureWidth * 0.62
         ) * GOAL.scaleX;
         const frameOffsetY = (
-            GOAL.colliderCenterY - GOAL.colliderLiftY - GOAL.textureHeight / 2
+            GOAL_FRAME_COLLIDER_CENTER.y - GOAL.colliderLiftY -
+                GOAL.textureHeight / 2
         ) * GOAL.scaleY;
         const frameX = GOAL.x + frameOffsetX;
         const frameY = GOAL.y + frameOffsetY;
@@ -279,8 +354,39 @@ export class DefenseWorldBuilder {
             y: frameY,
             angle: 0,
             scale: { x: GOAL.scaleX, y: GOAL.scaleY },
-            shape: { type: 'vertices', vertices: GOAL.vertices },
+            shape: { type: 'vertices', vertices: GOAL_FRAME_VERTICES },
             physics: { ...BODY_PHYSICS, isStatic: true },
+            affectsSettlement: false,
+            countsAsObject: false,
+            countsAsFootballer: false
+        });
+
+        const postColliderCenter = polygonCentroid(
+            GOAL_POST_COLLIDER_VERTICES
+        );
+        bodies.push({
+            id: 'goal:post-collider',
+            entityId: 'goal:post-collider',
+            kind: 'environment',
+            tag: 'goal_post_collider',
+            x: GOAL.x + (
+                postColliderCenter.x - GOAL.textureWidth * 0.62
+            ) * GOAL.scaleX,
+            y: GOAL.y + (
+                postColliderCenter.y - GOAL.textureHeight / 2
+            ) * GOAL.scaleY,
+            angle: 0,
+            scale: { x: GOAL.scaleX, y: GOAL.scaleY },
+            shape: {
+                type: 'vertices',
+                vertices: GOAL_POST_COLLIDER_VERTICES
+            },
+            physics: {
+                ...BODY_PHYSICS,
+                isStatic: true,
+                isSensor: false
+            },
+            dealsImpactDamage: false,
             affectsSettlement: false,
             countsAsObject: false,
             countsAsFootballer: false

@@ -36,6 +36,7 @@ class HealthSystem {
         this.targets = new Map();
         this.damageArmed = false;
         this.damageActive = false;
+        this.shotContext = null;
         this.collisionHandler = this.onCollision.bind(this);
         this.scene.matter.world.on('collisionstart', this.collisionHandler);
     }
@@ -43,6 +44,10 @@ class HealthSystem {
     beginShot() {
         this.damageArmed = true;
         this.damageActive = false;
+        this.shotContext = {
+            startedPhysicsAt:
+                this.scene.matter.world.engine?.timing?.timestamp ?? 0
+        };
     }
 
     activateDamage() {
@@ -55,6 +60,35 @@ class HealthSystem {
     endShot() {
         this.damageArmed = false;
         this.damageActive = false;
+    }
+
+    getTargetDiagnosticId(target) {
+        if (target?.diagnosticId) return target.diagnosticId;
+        if (target?.kind === 'character') {
+            if (target.entry?.isGoalkeeper) return 'goalkeeper';
+            if (Number.isInteger(target.entry?.footballerId)) {
+                return `footballer:${target.entry.footballerId}`;
+            }
+        }
+        return target?.name || target?.kind || 'unknown';
+    }
+
+    getDiagnosticClock() {
+        if (!this.shotContext) {
+            return { tick: null, simulatedMs: null };
+        }
+
+        const timestamp =
+            this.scene.matter.world.engine?.timing?.timestamp ??
+            this.shotContext.startedPhysicsAt;
+        const simulatedMs = Math.max(
+            0,
+            timestamp - this.shotContext.startedPhysicsAt
+        );
+        return {
+            tick: Math.round(simulatedMs / (1000 / 60)),
+            simulatedMs: Number(simulatedMs.toFixed(3))
+        };
     }
 
     getRootBody(body) {
@@ -103,12 +137,15 @@ class HealthSystem {
             bodies,
             kind: 'character',
             entry,
+            diagnosticId: entry.isGoalkeeper
+                ? 'goalkeeper'
+                : `footballer:${entry.footballerId}`,
             maxHp,
             showHealthBar: true
         });
     }
 
-    registerDestructibles(objects) {
+    registerDestructibles(objects, busKey = null) {
         let registeredCount = 0;
 
         Object.entries(objects || {}).forEach(([name, object]) => {
@@ -119,6 +156,9 @@ class HealthSystem {
                 body: object.body,
                 kind: 'destructible',
                 name,
+                diagnosticId: busKey
+                    ? `bus:${busKey}:${name}`
+                    : `bus-object:${name}`,
                 object,
                 profile,
                 maxHp: profile.maxHp,
@@ -137,6 +177,7 @@ class HealthSystem {
         kind,
         entry = null,
         name = null,
+        diagnosticId = null,
         object = null,
         profile = null,
         maxHp,
@@ -159,12 +200,15 @@ class HealthSystem {
             kind,
             entry,
             name,
+            diagnosticId,
             object,
             profile,
             hp: maxHp,
             maxHp,
             bar,
-            bodies: new Set(rootBodies)
+            bodies: new Set(rootBodies),
+            pendingDestroyed: false,
+            collisionFilters: new Map()
         };
 
         rootBodies.forEach(rootBody => this.targets.set(rootBody, target));
@@ -174,7 +218,72 @@ class HealthSystem {
 
     unregisterTarget(target) {
         target.bodies.forEach(body => this.targets.delete(body));
+        target.collisionFilters.clear();
         target.bar?.destroy();
+    }
+
+    getTargets() {
+        return [...new Set(this.targets.values())];
+    }
+
+    getTarget(entityId) {
+        return this.getTargets().find(
+            target => this.getTargetDiagnosticId(target) === entityId
+        ) || null;
+    }
+
+    isBodyPending(body) {
+        return Boolean(this.targets.get(this.getRootBody(body))?.pendingDestroyed);
+    }
+
+    setTargetVisible(target, visible) {
+        const gameObjects = target.kind === 'character'
+            ? target.entry?.player?.getSprites?.() || []
+            : [target.object];
+        gameObjects.forEach(gameObject => gameObject?.setVisible?.(visible));
+        target.bar?.setVisible(visible);
+    }
+
+    markPendingDestroyed(target) {
+        if (!target || target.pendingDestroyed) return false;
+
+        const { Body, Sleeping } = Phaser.Physics.Matter.Matter;
+        target.pendingDestroyed = true;
+        target.bodies.forEach(body => {
+            target.collisionFilters.set(body, { ...body.collisionFilter });
+            body.collisionFilter.mask = 0;
+            Body.setVelocity(body, { x: 0, y: 0 });
+            Body.setAngularVelocity(body, 0);
+            Sleeping.set(body, true);
+        });
+        this.setTargetVisible(target, false);
+        return true;
+    }
+
+    restoreTarget(target, hp) {
+        if (!target || !Number.isFinite(hp) || hp <= 0 || hp > target.maxHp) {
+            return false;
+        }
+
+        target.hp = hp;
+        target.bodies.forEach(body => {
+            const collisionFilter = target.collisionFilters.get(body);
+            if (collisionFilter) {
+                body.collisionFilter.group = collisionFilter.group;
+                body.collisionFilter.category = collisionFilter.category;
+                body.collisionFilter.mask = collisionFilter.mask;
+            }
+        });
+        target.collisionFilters.clear();
+        target.pendingDestroyed = false;
+        this.setTargetVisible(target, true);
+        return true;
+    }
+
+    finalizeTarget(target) {
+        if (!target) return false;
+        this.unregisterTarget(target);
+        return true;
     }
 
     onCollision(event) {
@@ -254,7 +363,8 @@ class HealthSystem {
     applyDamage(body, amount, impactPoint = null) {
         const rootBody = this.getRootBody(body);
         const target = this.targets.get(rootBody);
-        if (!target || !Number.isFinite(amount) || amount <= 0) return false;
+        if (!target || target.pendingDestroyed ||
+            !Number.isFinite(amount) || amount <= 0) return false;
 
         target.hp = Math.max(0, target.hp - amount);
         if (target.hp > 0) {
@@ -262,12 +372,13 @@ class HealthSystem {
             return true;
         }
 
-        // Удаляем все части цели до callback, чтобы она уничтожилась один раз.
-        this.unregisterTarget(target);
+        // Локальная смерть является только прогнозом до ответа сервера.
+        // Тела и constraints сохраняются, чтобы объект можно было вернуть без
+        // полной пересборки сцены.
+        this.markPendingDestroyed(target);
 
         if (target.kind === 'character') {
             this.onDeath(target.entry);
-            target.entry.player.destroy();
         } else {
             this.onDestructibleDestroyed(target);
         }
@@ -276,8 +387,14 @@ class HealthSystem {
     }
 
     update() {
-        new Set(this.targets.values()).forEach(({ entry, hp, maxHp, bar }) => {
-            if (!bar || !entry) return;
+        new Set(this.targets.values()).forEach(({
+            entry,
+            hp,
+            maxHp,
+            bar,
+            pendingDestroyed
+        }) => {
+            if (!bar || !entry || pendingDestroyed) return;
 
             const bounds = entry.player.getBounds?.() ||
                 entry.player.sprite.getBounds();
@@ -298,6 +415,7 @@ class HealthSystem {
 
     destroy() {
         this.endShot();
+        this.shotContext = null;
         this.scene.matter.world.off('collisionstart', this.collisionHandler);
         new Set(this.targets.values()).forEach(({ bar }) => bar?.destroy());
         this.targets.clear();

@@ -1,4 +1,5 @@
 import { ValidationError } from '../errors.js';
+import { WORLD_LIMITS } from '../config.js';
 import { DefenseWorldBuilder } from '../game/DefenseWorldBuilder.js';
 import { WorldSnapshotHydrator } from '../simulation/WorldSnapshotHydrator.js';
 import { validateShotRequest } from './validateShotRequest.js';
@@ -22,6 +23,87 @@ function validateSequence(value) {
         throw new ValidationError('sequence: must be an integer between 1 and 10');
     }
     return value;
+}
+
+function finite(value, path, min, max) {
+    if (!Number.isFinite(value) || value < min || value > max) {
+        throw new ValidationError(
+            `${path}: must be a finite number between ${min} and ${max}`
+        );
+    }
+    return value;
+}
+
+function validateClientWorld(value, sequence) {
+    if (value === undefined || value === null) return null;
+
+    const world = requireObject(value, 'client_world');
+    if (world.sequence !== sequence) {
+        throw new ValidationError('client_world.sequence: must match sequence');
+    }
+    const entityInput = requireObject(
+        world.entities,
+        'client_world.entities'
+    );
+    const bodyInput = requireObject(world.bodies, 'client_world.bodies');
+    if (Object.keys(entityInput).length > WORLD_LIMITS.maxBodies ||
+        Object.keys(bodyInput).length > WORLD_LIMITS.maxBodies) {
+        throw new ValidationError(
+            `client_world: cannot contain more than ${WORLD_LIMITS.maxBodies} entries`
+        );
+    }
+
+    const entities = {};
+    for (const [id, input] of Object.entries(entityInput)) {
+        if (!id) {
+            throw new ValidationError('client_world.entities: empty id');
+        }
+        const entity = requireObject(input, `client_world.entities.${id}`);
+        if (typeof entity.destroyed !== 'boolean') {
+            throw new ValidationError(
+                `client_world.entities.${id}.destroyed: must be a boolean`
+            );
+        }
+        entities[id] = {
+            destroyed: entity.destroyed,
+            hp: finite(
+                entity.hp,
+                `client_world.entities.${id}.hp`,
+                0,
+                WORLD_LIMITS.maxCoordinate
+            )
+        };
+    }
+
+    const bodies = {};
+    for (const [id, input] of Object.entries(bodyInput)) {
+        if (!id) {
+            throw new ValidationError('client_world.bodies: empty id');
+        }
+        const body = requireObject(input, `client_world.bodies.${id}`);
+        bodies[id] = {
+            x: finite(
+                body.x,
+                `client_world.bodies.${id}.x`,
+                -WORLD_LIMITS.maxCoordinate,
+                WORLD_LIMITS.maxCoordinate
+            ),
+            y: finite(
+                body.y,
+                `client_world.bodies.${id}.y`,
+                -WORLD_LIMITS.maxCoordinate,
+                WORLD_LIMITS.maxCoordinate
+            ),
+            angle: finite(
+                body.angle,
+                `client_world.bodies.${id}.angle`,
+                -WORLD_LIMITS.maxCoordinate,
+                WORLD_LIMITS.maxCoordinate
+            )
+        };
+    }
+
+    return { sequence, entities, bodies };
 }
 
 function validateDefense(value) {
@@ -70,13 +152,20 @@ export class ShotRequestResolver {
         // Temporary compatibility for direct physical-world requests.
         if (request.world) {
             const normalized = validateShotRequest(request);
+            const sequence = request.sequence === undefined
+                ? 1
+                : validateSequence(request.sequence);
             const rulesVersion = request.rules_version ?? 1;
             if (!Number.isInteger(rulesVersion) || rulesVersion <= 0) {
                 throw new ValidationError('rules_version: must be a positive integer');
             }
             return {
                 ...normalized,
-                sequence: request.sequence === undefined ? 1 : validateSequence(request.sequence),
+                sequence,
+                clientWorld: validateClientWorld(
+                    request.client_world,
+                    sequence
+                ),
                 rulesVersion
             };
         }
@@ -116,6 +205,7 @@ export class ShotRequestResolver {
         return {
             ...normalized,
             sequence,
+            clientWorld: validateClientWorld(request.client_world, sequence),
             rulesVersion: resolved.rulesVersion,
             defense: resolved.defense,
             destroyedEntityIds: resolved.destroyedEntityIds ?? []

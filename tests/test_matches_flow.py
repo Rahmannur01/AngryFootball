@@ -21,6 +21,7 @@ from backend.modules.matches.models import (
     MatchShotStatus,
     MatchShotType,
     MatchStatus,
+    MatchWorldSource,
 )
 from backend.modules.team.models import UserFootballer
 
@@ -72,6 +73,7 @@ class FakeShotSimulator:
         power: float,
         shot_type: MatchShotType = MatchShotType.NORMAL,
         ability_activation_ms: float | None = None,
+        client_world: dict | None = None,
     ) -> simulation.SimulationShotResponse:
         self.calls.append({
             "sequence": sequence,
@@ -80,9 +82,12 @@ class FakeShotSimulator:
             "power": power,
             "shot_type": shot_type,
             "ability_activation_ms": ability_activation_ms,
+            "client_world": client_world,
         })
         return simulation.SimulationShotResponse(
             sequence=sequence,
+            world_source="client",
+            post_hit=sequence == 2,
             status=MatchShotSimulationStatus.SETTLED,
             ticks=240 + sequence,
             simulated_ms=(240 + sequence) * (1000 / 60),
@@ -104,11 +109,35 @@ class FakeShotSimulator:
                 "schema_version": 2,
                 "rules_version": 1,
                 "sequence": sequence,
+                "world_source": "client",
                 "defense": source.get("defense") or
                     source["world_snapshot"]["defense"],
-                "state": {"entities": {}, "bodies": {}},
+                "state": {
+                    "entities": {
+                        "footballer:fixture": {"hp": 1.5},
+                    },
+                    "bodies": {
+                        "footballer:fixture:body": {
+                            "x": 100,
+                            "y": 200,
+                            "angle": 0.25,
+                            "velocity": {"x": 0, "y": 0},
+                            "angular_velocity": 0,
+                            "is_sleeping": True,
+                            "vertices": [{"x": 1, "y": 2}],
+                        },
+                    },
+                },
             },
         )
+
+
+def client_world(sequence: int) -> dict:
+    return {
+        "sequence": sequence,
+        "entities": {},
+        "bodies": {},
+    }
 
 
 class UnavailableShotSimulator:
@@ -128,6 +157,7 @@ def test_match_simulation_state_constraints() -> None:
             defender_id=2,
             defense_snapshot={"bus_id": 1, "players": []},
             world_snapshot={"schema_version": 2},
+            world_source=MatchWorldSource.SERVER,
             processing_shot_key=processing_shot_key,
             processing_sequence=1,
             processing_started_at=now,
@@ -138,6 +168,7 @@ def test_match_simulation_state_constraints() -> None:
         session.refresh(match)
 
         assert match.world_snapshot == {"schema_version": 2}
+        assert match.world_source == MatchWorldSource.SERVER
         assert match.processing_shot_key == processing_shot_key
         assert match.processing_sequence == 1
         assert match.processing_started_at is not None
@@ -354,6 +385,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             sequence=1,
             angle=-0.74,
             power=0.86,
+            client_world=client_world(1),
         )
         with pytest.raises(service.MatchShotSequenceError):
             await service.record_match_shot(
@@ -365,6 +397,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                     sequence=3,
                     angle=-0.5,
                     power=1,
+                    client_world=client_world(3),
                 ),
                 simulator,
             )
@@ -416,12 +449,26 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert first_shot.status == MatchShotStatus.SHOT
         assert first_shot.shot_key == first_payload.shot_key
         assert first_shot.goal_scored is False
+        assert first_shot.post_hit is False
         assert first_shot.objects_remaining == 12
         assert first_shot.simulation_status == (
             MatchShotSimulationStatus.SETTLED
         )
         assert first_shot.match_status == MatchStatus.CREATED
+        assert first_shot.world_source == "client"
+        assert first_shot.authoritative_state == {
+            "sequence": 1,
+            "entities": {"footballer:fixture": {"hp": 1.5}},
+            "bodies": {
+                "footballer:fixture:body": {
+                    "x": 100,
+                    "y": 200,
+                    "angle": 0.25,
+                },
+            },
+        }
         assert simulator.calls[0]["source"]["type"] == "defense"
+        assert simulator.calls[0]["client_world"] == client_world(1)
 
         with pytest.raises(service.MatchAlreadyStartedError):
             await service.get_match(
@@ -438,6 +485,9 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             simulator,
         )
         assert repeated_shot.id == first_shot.id
+        assert repeated_shot.authoritative_state == (
+            first_shot.authoritative_state
+        )
         assert len(simulator.calls) == 1
 
         with pytest.raises(service.MatchShotConflictError):
@@ -450,6 +500,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                     sequence=1,
                     angle=-0.74,
                     power=0.86,
+                    client_world=client_world(1),
                 ),
                 simulator,
             )
@@ -464,6 +515,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                     sequence=3,
                     angle=-0.5,
                     power=1,
+                    client_world=client_world(3),
                 ),
                 simulator,
             )
@@ -473,6 +525,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             sequence=2,
             angle=-0.5,
             power=1,
+            client_world=client_world(2),
         )
         with pytest.raises(service.MatchSimulationUnavailableError):
             await service.record_match_shot(
@@ -488,6 +541,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert match_after_failure is not None
         assert match_after_failure.processing_shot_key is None
         assert match_after_failure.world_snapshot["sequence"] == 1
+        assert match_after_failure.world_source == MatchWorldSource.CLIENT
 
         goal_payload = schemas.MatchShotCreateRequest(
             shot_key=uuid4(),
@@ -496,6 +550,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             power=1,
             shot_type=MatchShotType.BOMB,
             ability_activation_ms=750,
+            client_world=client_world(2),
         )
         goal_shot = await service.record_match_shot(
             session,
@@ -506,10 +561,12 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         )
         assert goal_shot.status == MatchShotStatus.SHOT
         assert goal_shot.goal_scored is True
+        assert goal_shot.post_hit is True
         assert goal_shot.match_status == MatchStatus.CREATED
         assert simulator.calls[1]["source"]["type"] == "world_snapshot"
         assert simulator.calls[1]["shot_type"] == MatchShotType.BOMB
         assert simulator.calls[1]["ability_activation_ms"] == 750
+        assert simulator.calls[1]["client_world"] == client_world(2)
         assert (
             simulator.calls[1]["source"]["world_snapshot"]["sequence"]
             == 1
@@ -566,6 +623,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
                     sequence=sequence,
                     angle=-0.4,
                     power=0.9,
+                    client_world=client_world(sequence),
                 ),
                 simulator,
             )
@@ -576,6 +634,8 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             )
             assert last_shot.status == MatchShotStatus.SHOT
             assert last_shot.match_status == expected_match_status
+            assert last_shot.authoritative_state is not None
+            assert last_shot.authoritative_state["sequence"] == sequence
 
         assert last_shot.sequence == 10
 
@@ -602,6 +662,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         )
         assert persisted_match is not None
         assert persisted_match.world_snapshot is None
+        assert persisted_match.world_source is None
         assert persisted_match.processing_shot_key is None
 
         newer_matches = [

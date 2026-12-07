@@ -1,6 +1,6 @@
 import Matter from 'matter-js';
 
-const { Bodies, Composite, Events } = Matter;
+const { Events } = Matter;
 
 export class GoalSystem {
     constructor(context, config, events) {
@@ -9,17 +9,10 @@ export class GoalSystem {
         this.events = events;
         this.tick = 0;
         this.scored = false;
-        this.sensor = null;
+        this.sensor = context.goalSensor ?? null;
         this.onCollision = this.onCollision.bind(this);
 
-        if (config) {
-            const { sensor } = config;
-            this.sensor = Bodies.rectangle(sensor.x, sensor.y, sensor.width, sensor.height, {
-                isStatic: true,
-                isSensor: true,
-                label: 'goal-sensor'
-            });
-            Composite.add(context.engine.world, this.sensor);
+        if (config && this.sensor) {
             Events.on(context.engine, 'collisionStart', this.onCollision);
             Events.on(context.engine, 'collisionActive', this.onCollision);
         }

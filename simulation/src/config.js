@@ -16,9 +16,29 @@ export const SIMULATION_DEFAULTS = Object.freeze({
     enableSleeping: true
 });
 
+// The browser keeps the first shot locked while the freshly-created defense
+// falls into place. The headless simulator advances the same number of fixed
+// Matter ticks without waiting in real time.
+export const PRE_SHOT_PREPARATION = Object.freeze({
+    maxDurationMs: 1_000,
+    settleDurationMs: 500
+});
+
 export const WORLD_LIMITS = Object.freeze({
     maxBodies: 200,
     maxCoordinate: 100_000,
     maxDimension: 100_000,
     maxSpeed: 1_000
+});
+
+// Rules for comparing a client result with the independently simulated
+// server result. Destruction limits are intentionally one-sided: only
+// additional destruction claimed by the client counts as a discrepancy.
+export const CLIENT_WORLD_COMPARISON_RULES = Object.freeze({
+    maxClientExtraDestroyedObjects: 3,
+    maxClientExtraDefeatedFootballers: 1,
+    maxAverageExtraFootballerDamage: 0.45,
+    maxSingleExtraFootballerDamage: 0.85,
+    maxFirstShotSingleExtraFootballerDamage: 1.25,
+    maxAveragePositionDifferencePx: 200
 });

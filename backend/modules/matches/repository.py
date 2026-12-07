@@ -23,6 +23,7 @@ from backend.modules.matches.models import (
     MatchShotStatus,
     MatchShotType,
     MatchStatus,
+    MatchWorldSource,
 )
 from backend.modules.team.models import UserFootballer
 
@@ -757,9 +758,11 @@ async def create_match_shot(
     ticks: int,
     simulated_ms: float,
     goal_scored: bool,
+    post_hit: bool,
     objects_remaining: int,
     footballers_remaining: int,
     world_snapshot: dict[str, Any],
+    world_source: MatchWorldSource,
     initial_objects: int | None = None,
     initial_footballers: int | None = None,
     next_status: MatchStatus | None = None,
@@ -829,8 +832,12 @@ async def create_match_shot(
         raise InvalidMatchDataError("simulated_ms должен быть положительным")
     if not isinstance(world_snapshot, dict):
         raise InvalidMatchDataError("world_snapshot должен быть объектом")
+    if not isinstance(world_source, MatchWorldSource):
+        raise InvalidMatchDataError("Передан некорректный источник мира")
     if not isinstance(goal_scored, bool):
         raise InvalidMatchDataError("goal_scored должен быть boolean")
+    if not isinstance(post_hit, bool):
+        raise InvalidMatchDataError("post_hit должен быть boolean")
     for value, field_name in (
         (objects_remaining, "objects_remaining"),
         (footballers_remaining, "footballers_remaining"),
@@ -886,6 +893,7 @@ async def create_match_shot(
         ticks=ticks,
         simulated_ms=simulated_ms,
         goal_scored=goal_scored,
+        post_hit=post_hit,
         objects_remaining=objects_remaining,
         footballers_remaining=footballers_remaining,
     )
@@ -896,6 +904,7 @@ async def create_match_shot(
             sequence=rules.INITIAL_MATCH_SHOT_SEQUENCE,
             status=MatchShotStatus.START,
             goal_scored=False,
+            post_hit=False,
             objects_remaining=initial_objects,
             footballers_remaining=initial_footballers,
         )
@@ -913,9 +922,12 @@ async def create_match_shot(
         match.status = next_status
     if completed_at is not None:
         match.completed_at = completed_at
-    match.world_snapshot = (
-        None if next_status == MatchStatus.COMPLETED else world_snapshot
-    )
+    if next_status == MatchStatus.COMPLETED:
+        match.world_snapshot = None
+        match.world_source = None
+    else:
+        match.world_snapshot = world_snapshot
+        match.world_source = world_source
     match.processing_shot_key = None
     match.processing_sequence = None
     match.processing_started_at = None

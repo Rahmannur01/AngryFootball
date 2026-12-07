@@ -200,6 +200,9 @@ function validateBall(value) {
         x: finite(ball.x, `${path}.x`, { min: -WORLD_LIMITS.maxCoordinate, max: WORLD_LIMITS.maxCoordinate }),
         y: finite(ball.y, `${path}.y`, { min: -WORLD_LIMITS.maxCoordinate, max: WORLD_LIMITS.maxCoordinate }),
         radius: optionalFinite(ball.radius, `${path}.radius`, { min: Number.EPSILON, max: WORLD_LIMITS.maxDimension }, 33.15),
+        scale: ball.scale === undefined
+            ? { x: 1, y: 1 }
+            : validateScale(ball.scale, `${path}.scale`),
         maxSpeed: optionalFinite(ball.maxSpeed, `${path}.maxSpeed`, { min: Number.EPSILON, max: WORLD_LIMITS.maxSpeed }, 38),
         physics: validatePhysics(ball.physics, `${path}.physics`)
     };

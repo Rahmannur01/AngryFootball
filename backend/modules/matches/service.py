@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from random import SystemRandom
+from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from backend.modules.matches.models import (
     MatchShot,
     MatchShotStatus,
     MatchStatus,
+    MatchWorldSource,
 )
 
 
@@ -128,6 +130,8 @@ async def _ensure_match_available(
 def _shot_response(
     match: Match,
     shot: MatchShot,
+    *,
+    world_snapshot: dict[str, Any] | None = None,
 ) -> schemas.MatchShotResponse:
     if (
         shot.shot_key is None
@@ -141,16 +145,91 @@ def _shot_response(
         raise repository.MatchShotReadError(
             "Сохранённый результат удара повреждён"
         )
+    snapshot = world_snapshot
+    if snapshot is None and isinstance(match.world_snapshot, dict):
+        if match.world_snapshot.get("sequence") == shot.sequence:
+            snapshot = match.world_snapshot
+
+    authoritative_state = None
+    world_source = (
+        match.world_source.value
+        if match.world_source is not None
+        else MatchWorldSource.SERVER.value
+    )
+    if snapshot is not None:
+        if snapshot.get("world_source") in {"client", "server"}:
+            world_source = snapshot["world_source"]
+        raw_state = snapshot.get("state")
+        if not isinstance(raw_state, dict):
+            raise repository.MatchShotReadError(
+                "Снимок мира не содержит состояние"
+            )
+        raw_entities = raw_state.get("entities")
+        raw_bodies = raw_state.get("bodies")
+        if not isinstance(raw_entities, dict) or not isinstance(
+            raw_bodies,
+            dict,
+        ):
+            raise repository.MatchShotReadError(
+                "Состояние мира повреждено"
+            )
+
+        entities: dict[str, dict[str, float | bool]] = {}
+        for entity_id, entity_state in raw_entities.items():
+            if not isinstance(entity_id, str) or not isinstance(
+                entity_state,
+                dict,
+            ):
+                raise repository.MatchShotReadError(
+                    "Состояние сущности повреждено"
+                )
+            if entity_state.get("destroyed") is True:
+                entities[entity_id] = {"destroyed": True}
+            elif isinstance(entity_state.get("hp"), (int, float)):
+                entities[entity_id] = {"hp": float(entity_state["hp"])}
+            else:
+                raise repository.MatchShotReadError(
+                    "Состояние сущности не содержит HP или уничтожение"
+                )
+
+        bodies: dict[str, dict[str, Any]] = {}
+        for body_id, body_state in raw_bodies.items():
+            if not isinstance(body_id, str) or not isinstance(
+                body_state,
+                dict,
+            ):
+                raise repository.MatchShotReadError(
+                    "Состояние физического тела повреждено"
+                )
+            try:
+                bodies[body_id] = {
+                    "x": body_state["x"],
+                    "y": body_state["y"],
+                    "angle": body_state["angle"],
+                }
+            except KeyError as error:
+                raise repository.MatchShotReadError(
+                    "Состояние физического тела неполное"
+                ) from error
+
+        authoritative_state = {
+            "sequence": shot.sequence,
+            "entities": entities,
+            "bodies": bodies,
+        }
+
     return schemas.MatchShotResponse(
         id=shot.id,
         match_key=match.match_key,
         shot_key=shot.shot_key,
         sequence=shot.sequence,
+        world_source=world_source,
         angle=shot.angle,
         power=shot.power,
         shot_type=shot.shot_type,
         ability_activation_ms=shot.ability_activation_ms,
         goal_scored=shot.goal_scored,
+        post_hit=shot.post_hit,
         objects_remaining=shot.objects_remaining,
         footballers_remaining=shot.footballers_remaining,
         status=shot.status,
@@ -158,6 +237,7 @@ def _shot_response(
         ticks=shot.ticks,
         simulated_ms=shot.simulated_ms,
         match_status=match.status,
+        authoritative_state=authoritative_state,
         created_at=shot.created_at,
     )
 
@@ -632,7 +712,6 @@ async def record_match_shot(
             "type": "world_snapshot",
             "world_snapshot": match.world_snapshot,
         }
-
     await repository.claim_match_shot(
         db,
         match,
@@ -649,6 +728,7 @@ async def record_match_shot(
             power=payload.power,
             shot_type=payload.shot_type,
             ability_activation_ms=payload.ability_activation_ms,
+            client_world=payload.client_world.model_dump(),
         )
     except simulation.SimulationUnavailableError as error:
         await repository.release_match_shot_claim(
@@ -746,9 +826,11 @@ async def record_match_shot(
         ticks=simulated.ticks,
         simulated_ms=simulated.simulated_ms,
         goal_scored=simulated.result.goal_scored,
+        post_hit=simulated.post_hit,
         objects_remaining=simulated.result.objects_remaining,
         footballers_remaining=simulated.result.footballers_remaining,
         world_snapshot=simulated.world_snapshot,
+        world_source=MatchWorldSource(simulated.world_source),
         initial_objects=(
             initial_result.objects_remaining
             if initial_result is not None
@@ -777,6 +859,7 @@ async def record_match_shot(
             "ability_activation_ms": shot.ability_activation_ms,
             "shot_status": shot.status.value,
             "goal_scored": shot.goal_scored,
+            "post_hit": shot.post_hit,
             "objects_remaining": shot.objects_remaining,
             "footballers_remaining": shot.footballers_remaining,
             "simulation_status": shot.simulation_status.value,
@@ -784,4 +867,8 @@ async def record_match_shot(
             "match_status": match.status.value,
         },
     )
-    return _shot_response(match, shot)
+    return _shot_response(
+        match,
+        shot,
+        world_snapshot=simulated.world_snapshot,
+    )
