@@ -21,6 +21,7 @@ service-account*.json
 # Local AI/editor tooling
 .agents/
 .codex/
+/AGENTS.md
 .idea/
 .vscode/
 *.swp

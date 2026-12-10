@@ -189,7 +189,7 @@ export class DefenseWorldBuilder {
             scale: 0.17,
             collisionGroup: -(defense.players.length + 1),
             tag: 'goalkeeper',
-            countsAsFootballer: false
+            countsAsFootballer: true
         });
 
         return {

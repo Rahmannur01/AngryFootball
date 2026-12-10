@@ -31,6 +31,7 @@ const ROSTER_GROUPS = [
 export class HomeController {
     constructor({
         vue,
+        achievementsApi,
         authApi,
         chestsApi,
         teamApi,
@@ -41,6 +42,7 @@ export class HomeController {
         location = window.location
     }) {
         this.vue = vue;
+        this.achievementsApi = achievementsApi;
         this.authApi = authApi;
         this.chestsApi = chestsApi;
         this.teamApi = teamApi;
@@ -55,6 +57,8 @@ export class HomeController {
             isLoading: true,
             isRosterVisible: false,
             user: null,
+            achievements: [],
+            newlyAwardedAchievementIds: [],
             chests: [],
             roster: [],
             lineup: null,
@@ -260,6 +264,7 @@ export class HomeController {
         try {
             this.state.user = await this.authApi.getProfile(token);
             await Promise.all([
+                this.refreshAchievements(token),
                 this.refreshChests(token),
                 this.refreshTeam(token),
                 this.refreshLineupSummary(token)
@@ -274,6 +279,13 @@ export class HomeController {
         } finally {
             this.state.isLoading = false;
         }
+    }
+
+    async refreshAchievements(token = this.session.getToken()) {
+        const response = await this.achievementsApi.check(token);
+        this.state.achievements = response.achievements;
+        this.state.newlyAwardedAchievementIds =
+            response.newly_awarded_ids;
     }
 
     async refreshChests(token = this.session.getToken()) {

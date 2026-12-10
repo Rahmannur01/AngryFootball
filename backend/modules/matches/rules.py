@@ -2,6 +2,7 @@ from typing import Final
 
 
 MAX_DEFENSE_PLAYER_COUNT: Final[int] = 10
+MAX_COUNTED_FOOTBALLER_COUNT: Final[int] = 11
 INITIAL_MATCH_SHOT_SEQUENCE: Final[int] = 0
 MAX_MATCH_SHOT_COUNT: Final[int] = 10
 FIRST_MATCH_SHOT_SEQUENCE: Final[int] = 1

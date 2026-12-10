@@ -92,7 +92,7 @@ by this service from the versioned shared game configuration.
   "initial_result": {
     "goal_scored": false,
     "objects_remaining": 15,
-    "footballers_remaining": 10
+    "footballers_remaining": 11
   },
   "result": {
     "goal_scored": false,

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 import backend.modules.model_registry  # noqa: F401
 from backend.database import Base
+from backend.modules.achievements.models import UserAchievementCheckState
 from backend.modules.auth.models import UserDB
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import Bus, UserBus
@@ -95,7 +96,7 @@ class FakeShotSimulator:
                 simulation.SimulationShotResult(
                     goal_scored=False,
                     objects_remaining=15,
-                    footballers_remaining=10,
+                    footballers_remaining=11,
                 )
                 if sequence == 1
                 else None
@@ -583,9 +584,9 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert partial_match.initial_objects == 15
         assert partial_match.objects_remaining == 9
         assert partial_match.objects_destroyed == 6
-        assert partial_match.initial_footballers == 10
+        assert partial_match.initial_footballers == 11
         assert partial_match.footballers_remaining == 9
-        assert partial_match.footballers_defeated == 1
+        assert partial_match.footballers_defeated == 2
 
         defense_history = await service.get_match_history(
             session,
@@ -599,7 +600,7 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert defense_match.shots_count == 2
         assert defense_match.goals_scored == 1
         assert defense_match.objects_destroyed == 6
-        assert defense_match.footballers_defeated == 1
+        assert defense_match.footballers_defeated == 2
 
         repeated_goal = await service.record_match_shot(
             session,
@@ -653,9 +654,9 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert history_match.initial_objects == 15
         assert history_match.objects_remaining == 9
         assert history_match.objects_destroyed == 6
-        assert history_match.initial_footballers == 10
+        assert history_match.initial_footballers == 11
         assert history_match.footballers_remaining == 9
-        assert history_match.footballers_defeated == 1
+        assert history_match.footballers_defeated == 2
 
         persisted_match = sync_session.scalar(
             select(Match).where(Match.match_key == created.match_key)
@@ -664,6 +665,22 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert persisted_match.world_snapshot is None
         assert persisted_match.world_source is None
         assert persisted_match.processing_shot_key is None
+
+        check_states = list(
+            sync_session.scalars(
+                select(UserAchievementCheckState).order_by(
+                    UserAchievementCheckState.user_id
+                )
+            )
+        )
+        assert [state.user_id for state in check_states] == sorted(
+            (attacker.id, defender.id)
+        )
+        assert all(state.match_revision == 1 for state in check_states)
+        assert all(
+            state.checked_match_revision is None
+            for state in check_states
+        )
 
         newer_matches = [
             Match(

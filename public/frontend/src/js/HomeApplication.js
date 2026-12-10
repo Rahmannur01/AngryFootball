@@ -1,3 +1,4 @@
+import { AchievementsApi } from './AchievementsApi.js';
 import { AuthApi } from './AuthApi.js';
 import { AuthSession } from './AuthSession.js';
 import { ChestsApi } from './ChestsApi.js';
@@ -19,6 +20,9 @@ export class HomeApplication {
         this.selector = selector;
         this.controller = new HomeController({
             vue,
+            achievementsApi: new AchievementsApi({
+                baseUrl: `${basePath}/api/achievements`
+            }),
             authApi: new AuthApi({ baseUrl: `${basePath}/api/auth` }),
             chestsApi: new ChestsApi({ baseUrl: `${basePath}/api/chests` }),
             teamApi: new TeamApi({ baseUrl: `${basePath}/api/team` }),

@@ -7,11 +7,14 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, case, func, select, update
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from backend.core.logging import logger
+from backend.modules.achievements.models import UserAchievementCheckState
 from backend.modules.auth.models import UserDB
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import UserBus
@@ -96,6 +99,36 @@ class MatchHistoryRecord:
     objects_remaining: int | None
     initial_footballers: int | None
     footballers_remaining: int | None
+
+
+async def _increment_achievement_match_revisions(
+    db: AsyncSession,
+    user_ids: tuple[int, int],
+) -> None:
+    """Mark both match participants for a future lazy evaluation."""
+
+    values = [
+        {"user_id": user_id, "match_revision": 1}
+        for user_id in sorted(set(user_ids))
+    ]
+    dialect_name = db.get_bind().dialect.name
+    if dialect_name == "postgresql":
+        insert_statement = postgresql_insert(UserAchievementCheckState)
+    elif dialect_name == "sqlite":
+        insert_statement = sqlite_insert(UserAchievementCheckState)
+    else:
+        raise MatchWriteError(
+            f"Неподдерживаемая база данных: {dialect_name}"
+        )
+    statement = insert_statement.values(values).on_conflict_do_update(
+        index_elements=["user_id"],
+        set_={
+            "match_revision": (
+                UserAchievementCheckState.match_revision + 1
+            ),
+        },
+    )
+    await db.execute(statement)
 
 
 def _validate_positive_id(value: int, field_name: str) -> None:
@@ -846,7 +879,7 @@ async def create_match_shot(
             raise InvalidMatchDataError(
                 f"{field_name} должен быть неотрицательным целым числом"
             )
-    if footballers_remaining > rules.MAX_DEFENSE_PLAYER_COUNT:
+    if footballers_remaining > rules.MAX_COUNTED_FOOTBALLER_COUNT:
         raise InvalidMatchDataError(
             "footballers_remaining превышает размер защиты"
         )
@@ -874,10 +907,10 @@ async def create_match_shot(
             isinstance(initial_footballers, bool)
             or not isinstance(initial_footballers, int)
             or not 0 <= initial_footballers <=
-                rules.MAX_DEFENSE_PLAYER_COUNT
+                rules.MAX_COUNTED_FOOTBALLER_COUNT
         ):
             raise InvalidMatchDataError(
-                "initial_footballers должен быть целым числом от 0 до 10"
+                "initial_footballers должен быть целым числом от 0 до 11"
             )
 
     shot = MatchShot(
@@ -936,6 +969,11 @@ async def create_match_shot(
         if initial_shot is not None:
             db.add(initial_shot)
         db.add(shot)
+        if next_status == MatchStatus.COMPLETED:
+            await _increment_achievement_match_revisions(
+                db,
+                (match.attacker_id, match.defender_id),
+            )
         await db.commit()
         await db.refresh(shot)
     except SQLAlchemyError as error:

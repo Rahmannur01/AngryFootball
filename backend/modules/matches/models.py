@@ -260,7 +260,7 @@ class MatchShot(Base):
             name="ck_match_shots_objects_remaining_nonnegative",
         ),
         CheckConstraint(
-            "footballers_remaining BETWEEN 0 AND 10",
+            "footballers_remaining BETWEEN 0 AND 11",
             name="ck_match_shots_footballers_remaining_range",
         ),
         CheckConstraint(

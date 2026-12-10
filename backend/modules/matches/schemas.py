@@ -83,17 +83,17 @@ class MatchHistoryItemResponse(BaseModel):
     initial_footballers: int | None = Field(
         default=None,
         ge=0,
-        le=rules.MAX_DEFENSE_PLAYER_COUNT,
+        le=rules.MAX_COUNTED_FOOTBALLER_COUNT,
     )
     footballers_remaining: int | None = Field(
         default=None,
         ge=0,
-        le=rules.MAX_DEFENSE_PLAYER_COUNT,
+        le=rules.MAX_COUNTED_FOOTBALLER_COUNT,
     )
     footballers_defeated: int | None = Field(
         default=None,
         ge=0,
-        le=rules.MAX_DEFENSE_PLAYER_COUNT,
+        le=rules.MAX_COUNTED_FOOTBALLER_COUNT,
     )
 
 
@@ -187,7 +187,7 @@ class MatchShotResponse(BaseModel):
     objects_remaining: int = Field(ge=0)
     footballers_remaining: int = Field(
         ge=0,
-        le=rules.MAX_DEFENSE_PLAYER_COUNT,
+        le=rules.MAX_COUNTED_FOOTBALLER_COUNT,
     )
     status: MatchShotStatus
     simulation_status: MatchShotSimulationStatus

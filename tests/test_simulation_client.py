@@ -38,7 +38,7 @@ def test_simulation_client_validates_successful_response() -> None:
                 "initial_result": {
                     "goal_scored": False,
                     "objects_remaining": 15,
-                    "footballers_remaining": 10,
+                    "footballers_remaining": 11,
                 },
                 "result": {
                     "goal_scored": True,
@@ -86,6 +86,7 @@ def test_simulation_client_validates_successful_response() -> None:
         assert response.status == MatchShotSimulationStatus.SETTLED
         assert response.post_hit is True
         assert response.result.goal_scored is True
+        assert response.initial_result.footballers_remaining == 11
         assert response.world_snapshot["sequence"] == 1
 
     asyncio.run(run())

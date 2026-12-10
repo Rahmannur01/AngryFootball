@@ -14,6 +14,7 @@ from backend.core.logging import (
     configure_logging,
     logger,
 )
+from backend.modules.achievements.router import router as achievements_router
 from backend.modules.auth.router import router as auth_router
 from backend.modules.chests.router import router as chests_router
 from backend.modules.lineup.router import router as lineup_router
@@ -94,6 +95,7 @@ app.mount(
     StaticFiles(directory=PUBLIC_DIR, html=True),
     name="static",
 )
+app.include_router(achievements_router)
 app.include_router(auth_router)
 app.include_router(chests_router)
 app.include_router(team_router)

@@ -436,7 +436,7 @@ test('builds the first world from a defense and reuses its compact snapshot', ()
 
     assert.equal(first.sequence, 1);
     assert.equal(first.initial_result.goal_scored, false);
-    assert.equal(first.initial_result.footballers_remaining, 10);
+    assert.equal(first.initial_result.footballers_remaining, 11);
     assert.ok(first.preparation.ticks > 0);
     assert.ok(first.preparation.ticks <= 60);
     assert.ok(['settled', 'max_ticks'].includes(first.preparation.status));

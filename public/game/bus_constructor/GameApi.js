@@ -212,7 +212,7 @@ class GameApi {
             payload.objects_remaining >= 0 &&
             Number.isInteger(payload.footballers_remaining) &&
             payload.footballers_remaining >= 0 &&
-            payload.footballers_remaining <= 10 &&
+            payload.footballers_remaining <= 11 &&
             authoritativeStateMatches;
 
         if (!responseMatches) {

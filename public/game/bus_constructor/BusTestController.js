@@ -306,12 +306,14 @@ class BusTestController {
             !object.body.isSensor &&
             !this.health?.isBodyPending(object.body)
         ));
-        const footballers = this.lineup.getPlayers()
-            .filter(entry => (
-                entry?.player &&
-                !entry.player.destroyed &&
-                !this.health?.isBodyPending(entry.player.sprite.body)
-            ));
+        const footballers = [
+            ...this.lineup.getPlayers().map(entry => entry?.player),
+            this.goalkeeper
+        ].filter(player => (
+            player &&
+            !player.destroyed &&
+            !this.health?.isBodyPending(player.sprite.body)
+        ));
 
         return {
             nonLivingObjects,
