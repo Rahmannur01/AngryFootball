@@ -728,6 +728,16 @@ async def record_match_shot(
             power=payload.power,
             shot_type=payload.shot_type,
             ability_activation_ms=payload.ability_activation_ms,
+            initial_world=(
+                payload.initial_world.model_dump()
+                if payload.initial_world is not None
+                else None
+            ),
+            client_trace=(
+                payload.client_trace.model_dump()
+                if payload.client_trace is not None
+                else None
+            ),
             client_world=payload.client_world.model_dump(),
         )
     except simulation.SimulationUnavailableError as error:

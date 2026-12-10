@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareClientWorld } from '../src/simulation/ClientWorldComparator.js';
+import {
+    compareClientWorld,
+    compareInitialClientWorld
+} from '../src/simulation/ClientWorldComparator.js';
+
+test('reports the largest initial position and angle differences', () => {
+    const result = compareInitialClientWorld({
+        clientWorld: {
+            bodies: {
+                first: { x: 3, y: 4, angle: Math.PI },
+                second: { x: 1, y: 0, angle: 0 }
+            }
+        },
+        serverState: {
+            bodies: [
+                { id: 'first', x: 0, y: 0, angle: 0 },
+                { id: 'second', x: 0, y: 0, angle: 0 }
+            ]
+        }
+    });
+
+    assert.equal(result.position_average_px, 3);
+    assert.equal(result.position_max_px, 5);
+    assert.equal(result.position_max_body, 'first');
+    assert.equal(result.angle_max_rad, Number(Math.PI.toFixed(6)));
+    assert.equal(result.angle_max_body, 'first');
+    assert.deepEqual(result.structure_errors, []);
+});
 
 function entity(id, kind, destroyed = false) {
     return { id, kind, destroyed, hp: destroyed ? 0 : 1, max_hp: 2 };
@@ -107,6 +134,29 @@ test('does not penalize additional server destruction', () => {
 
     assert.equal(result.within_rules, true);
     assert.equal(result.destruction.extra_footballers, 0);
+});
+
+test('counts the goalkeeper as a footballer', () => {
+    const goalkeeperState = {
+        entities: [entity('goalkeeper', 'character')],
+        bodies: [body('goalkeeper:body')]
+    };
+    const result = compareClientWorld({
+        clientWorld: {
+            sequence: 1,
+            entities: {
+                goalkeeper: { destroyed: true, hp: 0 }
+            },
+            bodies: {}
+        },
+        initialState: goalkeeperState,
+        serverState: goalkeeperState
+    });
+
+    assert.equal(result.destruction.client_footballers, 1);
+    assert.equal(result.destruction.server_footballers, 0);
+    assert.equal(result.destruction.extra_footballers, 1);
+    assert.equal(result.within_rules, true);
 });
 
 test('reports count, position and structure violations', () => {

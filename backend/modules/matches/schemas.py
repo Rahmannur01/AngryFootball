@@ -127,6 +127,52 @@ class ClientWorldSnapshot(BaseModel):
     bodies: dict[str, ClientWorldBodyState]
 
 
+class InitialWorldBodyState(ClientWorldBodyState):
+    velocity_x: float = Field(allow_inf_nan=False)
+    velocity_y: float = Field(allow_inf_nan=False)
+    angular_velocity: float = Field(allow_inf_nan=False)
+    is_sleeping: bool
+    position_prev_x: float = Field(allow_inf_nan=False)
+    position_prev_y: float = Field(allow_inf_nan=False)
+    angle_prev: float = Field(allow_inf_nan=False)
+    constraint_impulse_x: float = Field(allow_inf_nan=False)
+    constraint_impulse_y: float = Field(allow_inf_nan=False)
+    constraint_impulse_angle: float = Field(allow_inf_nan=False)
+
+
+class InitialWorldSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sequence: int = Field(
+        ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
+        le=rules.MAX_MATCH_SHOT_COUNT,
+    )
+    bodies: dict[str, InitialWorldBodyState]
+
+
+class ClientDamageEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tick: PositiveInt
+    entity_id: str = Field(min_length=1, max_length=200)
+    source_id: str | None = Field(default=None, min_length=1, max_length=200)
+    impact_speed: float = Field(ge=0, allow_inf_nan=False)
+    damage: float = Field(ge=0, allow_inf_nan=False)
+    destroyed: bool
+
+
+class ClientEventTrace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sequence: int = Field(
+        ge=rules.FIRST_MATCH_SHOT_SEQUENCE,
+        le=rules.MAX_MATCH_SHOT_COUNT,
+    )
+    preparation_ticks: PositiveInt
+    preparation_status: Literal["settled", "max_ticks"]
+    events: list[ClientDamageEvent] = Field(max_length=500)
+
+
 class MatchShotCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -148,6 +194,8 @@ class MatchShotCreateRequest(BaseModel):
         le=rules.MAX_SHOT_ABILITY_ACTIVATION_MS,
         allow_inf_nan=False,
     )
+    initial_world: InitialWorldSnapshot | None = None
+    client_trace: ClientEventTrace | None = None
     client_world: ClientWorldSnapshot
 
     @model_validator(mode="after")
@@ -166,6 +214,24 @@ class MatchShotCreateRequest(BaseModel):
             )
         if self.client_world.sequence != self.sequence:
             raise ValueError("Состояние клиента относится к другому удару")
+        if self.initial_world is not None:
+            if self.sequence != rules.FIRST_MATCH_SHOT_SEQUENCE:
+                raise ValueError(
+                    "Начальное состояние допустимо только для первого удара"
+                )
+            if self.initial_world.sequence != self.sequence:
+                raise ValueError(
+                    "Начальное состояние относится к другому удару"
+                )
+        if self.client_trace is not None:
+            if self.sequence != rules.FIRST_MATCH_SHOT_SEQUENCE:
+                raise ValueError(
+                    "Трассировка допустима только для первого удара"
+                )
+            if self.client_trace.sequence != self.sequence:
+                raise ValueError(
+                    "Трассировка относится к другому удару"
+                )
         return self
 
 

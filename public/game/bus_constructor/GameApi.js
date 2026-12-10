@@ -256,6 +256,28 @@ class GameApi {
         if (!this.validateClientWorld(shot.client_world, shot.sequence)) {
             throw new TypeError('Некорректное состояние мира клиента');
         }
+        const hasInitialWorld = shot.initial_world !== null &&
+            shot.initial_world !== undefined;
+        if (
+            (hasInitialWorld && shot.sequence !== 1) ||
+            (hasInitialWorld && !this.validateInitialWorld(
+                shot.initial_world,
+                shot.sequence
+            ))
+        ) {
+            throw new TypeError('Некорректное начальное состояние клиента');
+        }
+        const hasClientTrace = shot.client_trace !== null &&
+            shot.client_trace !== undefined;
+        if (
+            (hasClientTrace && shot.sequence !== 1) ||
+            (hasClientTrace && !this.validateClientTrace(
+                shot.client_trace,
+                shot.sequence
+            ))
+        ) {
+            throw new TypeError('Некорректная трассировка событий клиента');
+        }
 
         const payload = await this.request(
             `/api/matches/${encodeURIComponent(matchKey)}/shots`,
@@ -269,6 +291,70 @@ class GameApi {
         );
 
         return this.validateMatchShot(payload, matchKey, shot);
+    }
+
+    validateInitialWorld(world, sequence) {
+        if (!world || typeof world !== 'object' ||
+            Array.isArray(world) || world.sequence !== sequence ||
+            !world.bodies || typeof world.bodies !== 'object' ||
+            Array.isArray(world.bodies) ||
+            Object.keys(world).some(key =>
+                !['sequence', 'bodies'].includes(key))) {
+            return false;
+        }
+
+        return Object.entries(world.bodies).every(([id, body]) => (
+            id.length > 0 &&
+            body && typeof body === 'object' &&
+            !Array.isArray(body) &&
+            Object.keys(body).length === 13 &&
+            Number.isFinite(body.x) &&
+            Number.isFinite(body.y) &&
+            Number.isFinite(body.angle) &&
+            Number.isFinite(body.velocity_x) &&
+            Number.isFinite(body.velocity_y) &&
+            Number.isFinite(body.angular_velocity) &&
+            typeof body.is_sleeping === 'boolean' &&
+            Number.isFinite(body.position_prev_x) &&
+            Number.isFinite(body.position_prev_y) &&
+            Number.isFinite(body.angle_prev) &&
+            Number.isFinite(body.constraint_impulse_x) &&
+            Number.isFinite(body.constraint_impulse_y) &&
+            Number.isFinite(body.constraint_impulse_angle)
+        ));
+    }
+
+    validateClientTrace(trace, sequence) {
+        if (!trace || typeof trace !== 'object' || Array.isArray(trace) ||
+            trace.sequence !== sequence || !Array.isArray(trace.events) ||
+            trace.events.length > 500 ||
+            !Number.isInteger(trace.preparation_ticks) ||
+            trace.preparation_ticks <= 0 ||
+            !['settled', 'max_ticks'].includes(trace.preparation_status) ||
+            Object.keys(trace).some(key =>
+                ![
+                    'sequence',
+                    'preparation_ticks',
+                    'preparation_status',
+                    'events'
+                ].includes(key))) {
+            return false;
+        }
+
+        return trace.events.every(event => {
+            if (!event || typeof event !== 'object' || Array.isArray(event) ||
+                Object.keys(event).length !== 6) return false;
+            return Number.isInteger(event.tick) && event.tick >= 1 &&
+                typeof event.entity_id === 'string' &&
+                event.entity_id.length > 0 &&
+                (event.source_id === null ||
+                    (typeof event.source_id === 'string' &&
+                        event.source_id.length > 0)) &&
+                Number.isFinite(event.impact_speed) &&
+                event.impact_speed >= 0 &&
+                Number.isFinite(event.damage) && event.damage >= 0 &&
+                typeof event.destroyed === 'boolean';
+        });
     }
 
     validateClientWorld(world, sequence) {

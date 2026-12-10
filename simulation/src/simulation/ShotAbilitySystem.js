@@ -48,6 +48,7 @@ export class ShotAbilitySystem {
         this.healthSystem.activateDamage();
 
         for (const entity of this.context.entities.values()) {
+            if (entity.destroyed) continue;
             for (const body of entity.bodies.values()) {
                 if (body === ballBody || body.isStatic || body.isSensor) {
                     continue;

@@ -17,6 +17,7 @@ const DESTRUCTIBLE_PROFILES = Object.freeze({
 class HealthSystem {
     static MIN_IMPACT_SPEED = 0.3;
     static DAMAGE_PER_SPEED = 0.06;
+    static MAX_DIAGNOSTIC_EVENTS = 500;
     static SOURCE_DAMAGE_MULTIPLIERS = Object.freeze({
         ball: 1.0,
         character: 0.80,
@@ -34,6 +35,7 @@ class HealthSystem {
         this.onDamage = onDamage;
         this.onDestructibleDestroyed = onDestructibleDestroyed;
         this.targets = new Map();
+        this.sourceDiagnosticIds = new WeakMap();
         this.damageArmed = false;
         this.damageActive = false;
         this.shotContext = null;
@@ -41,12 +43,14 @@ class HealthSystem {
         this.scene.matter.world.on('collisionstart', this.collisionHandler);
     }
 
-    beginShot() {
+    beginShot(shot = null) {
         this.damageArmed = true;
         this.damageActive = false;
         this.shotContext = {
+            sequence: shot?.sequence ?? null,
             startedPhysicsAt:
-                this.scene.matter.world.engine?.timing?.timestamp ?? 0
+                this.scene.matter.world.engine?.timing?.timestamp ?? 0,
+            events: []
         };
     }
 
@@ -91,6 +95,16 @@ class HealthSystem {
         };
     }
 
+    getDiagnosticTrace(preparation) {
+        if (this.shotContext?.sequence !== 1) return null;
+        return {
+            sequence: 1,
+            preparation_ticks: preparation?.ticks,
+            preparation_status: preparation?.status,
+            events: this.shotContext.events.map(event => ({ ...event }))
+        };
+    }
+
     getRootBody(body) {
         return body?.parent || body;
     }
@@ -104,6 +118,28 @@ class HealthSystem {
         const sourceTarget = this.targets.get(body);
         return HealthSystem.SOURCE_DAMAGE_MULTIPLIERS[sourceTarget?.kind] ??
             HealthSystem.SOURCE_DAMAGE_MULTIPLIERS.environment;
+    }
+
+    getSourceDiagnosticId(body) {
+        const rootBody = this.getRootBody(body);
+        if (!rootBody) return null;
+        if (this.isBallBody(rootBody)) return 'ball';
+        const target = this.targets.get(rootBody);
+        if (target) return this.getTargetDiagnosticId(target);
+        const diagnosticId = this.sourceDiagnosticIds.get(rootBody);
+        if (diagnosticId) return diagnosticId;
+        return rootBody.gameObject?.name || rootBody.label || null;
+    }
+
+    registerSourceBodies(objects, busKey = null) {
+        Object.entries(objects || {}).forEach(([name, object]) => {
+            const rootBody = this.getRootBody(object?.body);
+            if (!rootBody) return;
+            this.sourceDiagnosticIds.set(
+                rootBody,
+                busKey ? `bus:${busKey}:${name}` : `bus-object:${name}`
+            );
+        });
     }
 
     isBallBody(body) {
@@ -326,6 +362,7 @@ class HealthSystem {
 
                 strongestImpacts.set(target, {
                     body,
+                    sourceBody: source,
                     impactSpeed,
                     damageMultiplier,
                     damage,
@@ -336,6 +373,7 @@ class HealthSystem {
 
         strongestImpacts.forEach(({
             body,
+            sourceBody,
             impactSpeed,
             damageMultiplier,
             impactPoint
@@ -343,7 +381,8 @@ class HealthSystem {
             body,
             impactSpeed,
             impactPoint,
-            damageMultiplier
+            damageMultiplier,
+            sourceBody
         ));
     }
 
@@ -351,13 +390,34 @@ class HealthSystem {
         body,
         impactSpeed,
         impactPoint = null,
-        damageMultiplier = 1
+        damageMultiplier = 1,
+        sourceBody = null
     ) {
-        return this.applyDamage(
+        const rootBody = this.getRootBody(body);
+        const target = this.targets.get(rootBody);
+        const damage = impactSpeed * HealthSystem.DAMAGE_PER_SPEED *
+            damageMultiplier;
+        const applied = this.applyDamage(
             body,
-            impactSpeed * HealthSystem.DAMAGE_PER_SPEED * damageMultiplier,
+            damage,
             impactPoint
         );
+        if (
+            applied &&
+            target &&
+            this.shotContext?.sequence === 1 &&
+            this.shotContext.events.length < HealthSystem.MAX_DIAGNOSTIC_EVENTS
+        ) {
+            this.shotContext.events.push({
+                tick: this.getDiagnosticClock().tick,
+                entity_id: this.getTargetDiagnosticId(target),
+                source_id: this.getSourceDiagnosticId(sourceBody),
+                impact_speed: Number(impactSpeed.toFixed(6)),
+                damage: Number(damage.toFixed(6)),
+                destroyed: target.pendingDestroyed === true
+            });
+        }
+        return applied;
     }
 
     applyDamage(body, amount, impactPoint = null) {

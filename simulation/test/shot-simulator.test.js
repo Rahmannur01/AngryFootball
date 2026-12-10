@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Matter from 'matter-js';
 import { SimulationService } from '../src/simulation/SimulationService.js';
+import { HealthSystem } from '../src/simulation/HealthSystem.js';
+import { StateSerializer } from '../src/simulation/StateSerializer.js';
 import { WorldFactory } from '../src/simulation/WorldFactory.js';
 import { ShotRequestResolver } from '../src/validation/ShotRequestResolver.js';
 
@@ -52,6 +54,39 @@ test('keeps only compact client-world state in the resolved request', () => {
             'footballer:1:body': { x: 10, y: 20, angle: 0.25 }
         }
     };
+    request.initial_world = {
+        sequence: 1,
+        bodies: {
+            'footballer:1:body': {
+                ...structuredClone(
+                    request.client_world.bodies['footballer:1:body']
+                ),
+                velocity_x: 0,
+                velocity_y: 0,
+                angular_velocity: 0,
+                is_sleeping: true,
+                position_prev_x: 10,
+                position_prev_y: 20,
+                angle_prev: 0.25,
+                constraint_impulse_x: 0,
+                constraint_impulse_y: 0,
+                constraint_impulse_angle: 0
+            }
+        }
+    };
+    request.client_trace = {
+        sequence: 1,
+        preparation_ticks: 60,
+        preparation_status: 'settled',
+        events: [{
+            tick: 1,
+            entity_id: 'footballer:1',
+            source_id: 'ball',
+            impact_speed: 4,
+            damage: 0.24,
+            destroyed: false
+        }]
+    };
 
     const resolved = new ShotRequestResolver().resolve(request);
 
@@ -64,6 +99,109 @@ test('keeps only compact client-world state in the resolved request', () => {
             'footballer:1:body': { x: 10, y: 20, angle: 0.25 }
         }
     });
+    assert.deepEqual(resolved.initialClientWorld, request.initial_world);
+    assert.deepEqual(resolved.clientTrace, request.client_trace);
+});
+
+test('uses a close dynamic-only initial client world', () => {
+    const request = goalRequest();
+    request.initial_world = {
+        sequence: 1,
+        bodies: {
+            ball: {
+                x: 1,
+                y: 0,
+                angle: 0.05,
+                velocity_x: 10,
+                velocity_y: 0,
+                angular_velocity: 0.1,
+                is_sleeping: false,
+                position_prev_x: -9,
+                position_prev_y: 0,
+                angle_prev: -0.05,
+                constraint_impulse_x: 0,
+                constraint_impulse_y: 0,
+                constraint_impulse_angle: 0
+            }
+        }
+    };
+
+    const result = new SimulationService().simulateShot(request);
+
+    assert.equal(result.initial_world_source, 'client');
+    assert.equal(result.initial_world_comparison.position_max_px, 1);
+    assert.equal(result.initial_world_comparison.angle_max_rad, 0.05);
+});
+
+test('uses accepted client launch velocity without shooting twice', () => {
+    const request = goalRequest();
+    request.options.maxTicks = 1;
+    request.world.ball.physics.frictionAir = 0;
+    request.initial_world = {
+        sequence: 1,
+        bodies: {
+            ball: {
+                x: 0,
+                y: 0,
+                angle: 0,
+                velocity_x: 2,
+                velocity_y: 0,
+                angular_velocity: 0.02,
+                is_sleeping: false,
+                position_prev_x: -2,
+                position_prev_y: 0,
+                angle_prev: -0.02,
+                constraint_impulse_x: 0,
+                constraint_impulse_y: 0,
+                constraint_impulse_angle: 0
+            }
+        }
+    };
+
+    const result = new SimulationService().simulateShot(request);
+
+    assert.equal(result.initial_world_source, 'client');
+    assert.equal(result.state.bodies.ball.velocity.x, 2);
+    assert.equal(result.state.bodies.ball.angular_velocity, 0.02);
+    assert.equal(result.initial_applied_comparison.position_prev_max_px, 0);
+    assert.equal(result.initial_applied_comparison.angle_prev_max_rad, 0);
+    assert.equal(
+        result.initial_applied_comparison.constraint_impulse_position_max,
+        0
+    );
+    assert.equal(
+        result.initial_applied_comparison.constraint_impulse_angle_max,
+        0
+    );
+});
+
+test('rejects an initial client world outside the sync limits', () => {
+    const request = goalRequest();
+    request.initial_world = {
+        sequence: 1,
+        bodies: {
+            ball: {
+                x: 4,
+                y: 0,
+                angle: 0,
+                velocity_x: 10,
+                velocity_y: 0,
+                angular_velocity: 0.1,
+                is_sleeping: false,
+                position_prev_x: -6,
+                position_prev_y: 0,
+                angle_prev: -0.1,
+                constraint_impulse_x: 0,
+                constraint_impulse_y: 0,
+                constraint_impulse_angle: 0
+            }
+        }
+    };
+
+    const result = new SimulationService().simulateShot(request);
+
+    assert.equal(result.initial_world_source, 'server');
+    assert.equal(result.initial_world_comparison.position_max_px, 4);
 });
 
 test('selects the client or server world from comparison rules', () => {
@@ -127,6 +265,79 @@ test('builds bodies and constraints in the same order as the browser', () => {
         goalPostCollider.plugin.simulation.dealsImpactDamage,
         false
     );
+});
+
+test('keeps destroyed bodies only inside the current physics world', () => {
+    const request = new ShotRequestResolver().resolve({
+        sequence: 1,
+        source: { type: 'defense', defense: completeDefense() },
+        shot: { angle: -0.5, power: 0.8 }
+    });
+    const context = new WorldFactory().create(request.world);
+    const entity = context.entities.get('footballer:1');
+    const bodies = [...entity.bodies.values()];
+    const shoulder = context.constraints.get(
+        'footballer:1:leftArm:shoulder'
+    );
+
+    context.destroyEntity(entity.id);
+
+    assert.equal(entity.destroyed, true);
+    assert.ok(bodies.every(body => body.collisionFilter.mask === 0));
+    assert.ok(bodies.every(body => body.isSleeping));
+    assert.ok(bodies.every(body =>
+        Matter.Composite.allBodies(context.engine.world).includes(body)
+    ));
+    assert.ok(Matter.Composite.allConstraints(context.engine.world).includes(
+        shoulder
+    ));
+
+    const serializer = new StateSerializer();
+    const state = serializer.serialize(context);
+    const snapshot = serializer.serializeSnapshot(context);
+    assert.ok(Object.keys(state.bodies).every(
+        bodyId => !bodyId.startsWith(`${entity.id}:`)
+    ));
+    assert.deepEqual(snapshot.entities[entity.id], { destroyed: true });
+    assert.ok(Object.keys(snapshot.bodies).every(
+        bodyId => !bodyId.startsWith(`${entity.id}:`)
+    ));
+});
+
+test('wakes surviving bodies for three deterministic physics ticks', () => {
+    const request = new ShotRequestResolver().resolve({
+        sequence: 1,
+        source: { type: 'defense', defense: completeDefense() },
+        shot: { angle: -0.5, power: 0.8 }
+    });
+    const context = new WorldFactory().create(request.world);
+    const target = [...context.entities.values()].find(
+        entity => entity.kind === 'destructible'
+    );
+    const survivor = context.bodiesByExternalId.get('footballer:1:body');
+    const health = new HealthSystem(context, []);
+    Matter.Sleeping.set(survivor, true);
+
+    health.applyHit({
+        target,
+        damage: target.health.current,
+        damageMultiplier: 1,
+        speed: 10,
+        sourceEntityId: 'ball',
+        sourceKind: 'ball'
+    });
+
+    assert.equal(target.destroyed, true);
+    assert.equal(survivor.isSleeping, false);
+    for (let tick = 0; tick < 3; tick += 1) {
+        Matter.Sleeping.set(survivor, true);
+        health.beforeTick();
+        assert.equal(survivor.isSleeping, false);
+    }
+    Matter.Sleeping.set(survivor, true);
+    health.beforeTick();
+    assert.equal(survivor.isSleeping, true);
+    health.dispose();
 });
 
 test('joins the solid post collider to the remaining goal frame', () => {
@@ -232,6 +443,41 @@ test('simulates one shot and records a complete goal-line crossing', () => {
     assert.equal(result.result.footballers_remaining, 0);
     assert.equal(result.events.filter((event) => event.type === 'goal').length, 1);
     assert.equal(result.state.entities.ball.destroyed, false);
+});
+
+test('records a goal when a fast ball crosses the line between ticks', () => {
+    const request = goalRequest();
+    request.world.ball.maxSpeed = 100;
+    request.world.ball.physics.frictionAir = 0;
+    request.world.goal.sensor = {
+        x: 100.5,
+        y: 0,
+        width: 1,
+        height: 80
+    };
+
+    const result = new SimulationService().simulateShot(request);
+
+    assert.equal(result.result.goal_scored, true);
+    assert.equal(result.events.filter(event => event.type === 'goal').length, 1);
+});
+
+test('does not record a swept crossing outside the goal mouth', () => {
+    const request = goalRequest();
+    request.world.ball.y = 50;
+    request.world.ball.maxSpeed = 100;
+    request.world.ball.physics.frictionAir = 0;
+    request.world.goal.sensor = {
+        x: 100.5,
+        y: 0,
+        width: 1,
+        height: 80
+    };
+
+    const result = new SimulationService().simulateShot(request);
+
+    assert.equal(result.result.goal_scored, false);
+    assert.equal(result.events.some(event => event.type === 'goal'), false);
 });
 
 test('records one post hit when the ball touches the post collider', () => {
@@ -471,6 +717,46 @@ test('builds the first world from a defense and reuses its compact snapshot', ()
     assert.equal(second.world_snapshot.sequence, 2);
     assert.equal(second.world_snapshot.schema_version, 2);
     assert.equal(second.world_snapshot.world, undefined);
+});
+
+test('keeps goalkeeper destruction consistent with remaining-player count', () => {
+    const service = new SimulationService();
+    const request = {
+        sequence: 1,
+        source: { type: 'defense', defense: completeDefense() },
+        shot: { angle: -0.5, power: 0.8 },
+        options: { maxTicks: 1 }
+    };
+    const baseline = service.simulateShot(request);
+    const clientWorld = {
+        sequence: 1,
+        entities: Object.fromEntries(
+            baseline.initial_comparison_state.entities.map(item => [
+                item.id,
+                item.id === 'goalkeeper'
+                    ? { destroyed: true, hp: 0 }
+                    : { destroyed: false, hp: item.hp }
+            ])
+        ),
+        bodies: Object.fromEntries(
+            baseline.initial_comparison_state.bodies
+                .filter(item => !item.id.startsWith('goalkeeper:'))
+                .map(item => [item.id, {
+                    x: item.x,
+                    y: item.y,
+                    angle: item.angle
+                }])
+        )
+    };
+
+    const result = service.simulateShot({ ...request, client_world: clientWorld });
+
+    assert.equal(result.world_source, 'client');
+    assert.equal(result.result.footballers_remaining, 10);
+    assert.deepEqual(
+        result.world_snapshot.state.entities.goalkeeper,
+        { destroyed: true }
+    );
 });
 
 test('rejects a snapshot used with an out-of-order shot', () => {

@@ -26,6 +26,7 @@ from backend.modules.team.router import router as team_router
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 PUBLIC_DIR = PROJECT_DIR / "public"
+ACHIEVEMENTS_ASSET_DIR = PROJECT_DIR / "static" / "achievements"
 
 from backend.database import SessionFactory, engine
 
@@ -89,6 +90,11 @@ app.mount(
     "/static/avatars",
     StaticFiles(directory=settings.avatar_dir),
     name="avatars",
+)
+app.mount(
+    "/static/achievements",
+    StaticFiles(directory=ACHIEVEMENTS_ASSET_DIR),
+    name="achievement-assets",
 )
 app.mount(
     "/static",

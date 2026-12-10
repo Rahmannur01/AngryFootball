@@ -92,6 +92,11 @@ test('world comparison is logged without changing the response', async (context)
         sequence: 1,
         world_source: 'client',
         post_hit: false,
+        preparation: {
+            status: 'settled',
+            ticks: 60,
+            simulated_ms: 1_000
+        },
         status: 'settled',
         ticks: 60,
         simulated_ms: 1_000,
@@ -119,7 +124,16 @@ test('world comparison is logged without changing the response', async (context)
                 max_hp: 2
             }],
             bodies: [{ id: 'footballer:1:body', x: 0, y: 0, angle: 0 }]
-        }
+        },
+        events: [{
+            tick: 12,
+            type: 'damage',
+            entity_id: 'footballer:1',
+            source_entity_id: 'ball',
+            impact_speed: 8.5,
+            amount: 0.51,
+            hp: 1.49
+        }]
     };
     const server = createHttpServer({
         simulationService: {
@@ -146,6 +160,19 @@ test('world comparison is logged without changing the response', async (context)
                 sequence: 1,
                 source: { type: 'defense' },
                 shot: { angle: -0.5, power: 1 },
+                client_trace: {
+                    sequence: 1,
+                    preparation_ticks: 60,
+                    preparation_status: 'settled',
+                    events: [{
+                        tick: 12,
+                        entity_id: 'footballer:1',
+                        source_id: 'ball',
+                        impact_speed: 8.5,
+                        damage: 0.51,
+                        destroyed: false
+                    }]
+                },
                 client_world: {
                     sequence: 1,
                     entities: {
@@ -164,7 +191,10 @@ test('world comparison is logged without changing the response', async (context)
         '[simulation] shot=1 diff_objects=0 diff_footballers=0 ' +
         'diff_hp_avg=0 diff_hp_max=0 ' +
         'diff_position_avg_px=0 structure_errors=0 goal=false ' +
-        'post_hit=false saved=client'
+        'post_hit=false saved=client event_trace=match ' +
+        'client_events=1 server_events=1 client_preparation_ticks=60 ' +
+        'client_preparation_status=settled server_preparation_ticks=60 ' +
+        'server_preparation_status=settled'
     ]);
 });
 

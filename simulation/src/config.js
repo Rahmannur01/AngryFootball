@@ -42,3 +42,8 @@ export const CLIENT_WORLD_COMPARISON_RULES = Object.freeze({
     maxFirstShotSingleExtraFootballerDamage: 1.25,
     maxAveragePositionDifferencePx: 200
 });
+
+export const INITIAL_WORLD_SYNC_RULES = Object.freeze({
+    maxPositionDifferencePx: 3,
+    maxAngleDifferenceRad: 0.1
+});

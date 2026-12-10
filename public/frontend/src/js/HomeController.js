@@ -21,6 +21,12 @@ const IDENTITY_REVEAL_DELAY = 350;
 const PHOTO_LOAD_TIMEOUT = 5000;
 const MATCH_SEARCH_DELAY = 2000;
 const START_PACK_SIZE = 11;
+const ACHIEVEMENT_NOTIFICATION_DURATION = 3000;
+const TROPHY_GROUPS = [
+    { key: 'certificate', title: 'Грамоты' },
+    { key: 'medal', title: 'Медали' },
+    { key: 'cup', title: 'Кубки' }
+];
 const ROSTER_GROUPS = [
     { key: 'Goalkeeper', title: 'Вратари', short: 'ВРТ' },
     { key: 'Defender', title: 'Защитники', short: 'ЗАЩ' },
@@ -53,12 +59,17 @@ export class HomeController {
         this.location = location;
         this.revealTimerId = null;
         this.photoTimerId = null;
+        this.achievementNotificationTimerId = null;
+        this.achievementNotificationQueue = [];
         this.state = vue.reactive({
             isLoading: true,
             isRosterVisible: false,
+            isTrophyRoomVisible: false,
+            focusedAchievementId: null,
             user: null,
             achievements: [],
             newlyAwardedAchievementIds: [],
+            achievementNotification: null,
             chests: [],
             roster: [],
             lineup: null,
@@ -114,6 +125,22 @@ export class HomeController {
                 ...group,
                 players,
                 representative: players[0] || null
+            };
+        });
+    }
+
+    get trophyGroups() {
+        return TROPHY_GROUPS.map((group) => {
+            const achievements = this.state.achievements.filter(
+                (achievement) => achievement.difficulty === group.key
+            );
+
+            return {
+                ...group,
+                achievements,
+                unlockedCount: achievements.filter(
+                    (achievement) => achievement.unlocked
+                ).length
             };
         });
     }
@@ -286,6 +313,47 @@ export class HomeController {
         this.state.achievements = response.achievements;
         this.state.newlyAwardedAchievementIds =
             response.newly_awarded_ids;
+        this.queueAchievementNotifications(
+            response.newly_awarded_ids,
+            response.achievements
+        );
+    }
+
+    queueAchievementNotifications(achievementIds, achievements) {
+        const achievementsById = new Map(
+            achievements.map((achievement) => [achievement.id, achievement])
+        );
+        const newAchievements = achievementIds
+            .map((achievementId) => achievementsById.get(achievementId))
+            .filter(Boolean);
+
+        if (newAchievements.length === 0) return;
+
+        this.achievementNotificationQueue.push(...newAchievements);
+        if (!this.state.achievementNotification) {
+            this.showNextAchievementNotification();
+        }
+    }
+
+    showNextAchievementNotification() {
+        const achievement = this.achievementNotificationQueue.shift() || null;
+        this.state.achievementNotification = achievement;
+
+        if (!achievement) return;
+
+        this.clearAchievementNotificationTimer();
+        this.achievementNotificationTimerId = globalThis.setTimeout(() => {
+            this.achievementNotificationTimerId = null;
+            this.state.achievementNotification = null;
+            this.showNextAchievementNotification();
+        }, ACHIEVEMENT_NOTIFICATION_DURATION);
+    }
+
+    clearAchievementNotificationTimer() {
+        if (this.achievementNotificationTimerId === null) return;
+
+        globalThis.clearTimeout(this.achievementNotificationTimerId);
+        this.achievementNotificationTimerId = null;
     }
 
     async refreshChests(token = this.session.getToken()) {
@@ -349,6 +417,21 @@ export class HomeController {
 
     closeRoster() {
         this.state.isRosterVisible = false;
+    }
+
+    openTrophyRoom() {
+        this.state.isTrophyRoomVisible = true;
+        this.state.focusedAchievementId =
+            this.state.achievements[0]?.id ?? null;
+    }
+
+    closeTrophyRoom() {
+        this.state.isTrophyRoomVisible = false;
+        this.state.focusedAchievementId = null;
+    }
+
+    focusAchievement(achievementId) {
+        this.state.focusedAchievementId = achievementId;
     }
 
     async openMatchHistory() {
@@ -756,6 +839,7 @@ export class HomeController {
             state: this.state,
             displayName: this.vue.computed(() => this.displayName),
             rosterGroups: this.vue.computed(() => this.rosterGroups),
+            trophyGroups: this.vue.computed(() => this.trophyGroups),
             squadStatus: this.vue.computed(() => this.squadStatus),
             lineupSlots: this.vue.computed(() => this.lineupSlots),
             lineupProgressPercent: this.vue.computed(
@@ -785,6 +869,9 @@ export class HomeController {
             ),
             openRoster: this.openRoster.bind(this),
             closeRoster: this.closeRoster.bind(this),
+            openTrophyRoom: this.openTrophyRoom.bind(this),
+            closeTrophyRoom: this.closeTrophyRoom.bind(this),
+            focusAchievement: this.focusAchievement.bind(this),
             openMatchHistory: this.openMatchHistory.bind(this),
             closeMatchHistory: this.closeMatchHistory.bind(this),
             loadMatchHistory: this.loadMatchHistory.bind(this),

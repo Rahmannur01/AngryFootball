@@ -1,57 +1,68 @@
-import Matter from 'matter-js';
-
-const { Events } = Matter;
-
 export class GoalSystem {
     constructor(context, config, events) {
         this.context = context;
         this.config = config;
         this.events = events;
-        this.tick = 0;
         this.scored = false;
         this.sensor = context.goalSensor ?? null;
-        this.onCollision = this.onCollision.bind(this);
+        this.previousBallState = this.captureBallState();
+    }
 
-        if (config && this.sensor) {
-            Events.on(context.engine, 'collisionStart', this.onCollision);
-            Events.on(context.engine, 'collisionActive', this.onCollision);
+    captureBallState() {
+        const ball = this.context.ball?.body;
+        if (!ball) return null;
+
+        return {
+            left: ball.bounds.min.x,
+            right: ball.bounds.max.x,
+            top: ball.bounds.min.y,
+            centerY: ball.position.y
+        };
+    }
+
+    update(tick) {
+        const current = this.captureBallState();
+        const previous = this.previousBallState;
+        this.previousBallState = current;
+
+        if (
+            this.scored ||
+            !this.config ||
+            !this.sensor ||
+            !previous ||
+            !current
+        ) {
+            return;
         }
+
+        const edgeName = this.config.direction === 'right'
+            ? 'left'
+            : 'right';
+        const previousEdge = previous[edgeName];
+        const currentEdge = current[edgeName];
+        const crossedLine = this.config.direction === 'right'
+            ? previousEdge < this.config.lineX &&
+                currentEdge >= this.config.lineX
+            : previousEdge > this.config.lineX &&
+                currentEdge <= this.config.lineX;
+
+        if (!crossedLine) return;
+
+        const progress = (this.config.lineX - previousEdge) /
+            (currentEdge - previousEdge);
+        const topAtLine = previous.top +
+            (current.top - previous.top) * progress;
+        const centerYAtLine = previous.centerY +
+            (current.centerY - previous.centerY) * progress;
+        const inGoalMouth = topAtLine >= this.sensor.bounds.min.y &&
+            centerYAtLine <= this.sensor.bounds.max.y;
+
+        if (!inGoalMouth) return;
+
+        this.scored = true;
+        this.events.push({ tick, type: 'goal' });
     }
 
-    setTick(tick) {
-        this.tick = tick;
-    }
-
-    onCollision(event) {
-        if (this.scored) return;
-        for (const pair of event.pairs) {
-            const hasBallAndSensor =
-                (pair.bodyA === this.context.ball.body && pair.bodyB === this.sensor) ||
-                (pair.bodyB === this.context.ball.body && pair.bodyA === this.sensor);
-            if (hasBallAndSensor && this.hasCompletelyCrossedLine()) {
-                this.scored = true;
-                this.events.push({ tick: this.tick, type: 'goal' });
-                return;
-            }
-        }
-    }
-
-    hasCompletelyCrossedLine() {
-        const ball = this.context.ball.body;
-        const inGoalMouth = ball.bounds.min.y >= this.sensor.bounds.min.y &&
-            ball.position.y <= this.sensor.bounds.max.y;
-        if (!inGoalMouth) return false;
-
-        if (this.config.direction === 'right') {
-            return ball.bounds.min.x >= this.config.lineX && ball.velocity.x > 0;
-        }
-        return ball.bounds.max.x <= this.config.lineX && ball.velocity.x < 0;
-    }
-
-    dispose() {
-        if (!this.sensor) return;
-        Events.off(this.context.engine, 'collisionStart', this.onCollision);
-        Events.off(this.context.engine, 'collisionActive', this.onCollision);
-    }
+    dispose() {}
 }
 

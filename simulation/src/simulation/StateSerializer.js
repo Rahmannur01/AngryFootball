@@ -14,6 +14,7 @@ export class StateSerializer {
                 hp: entity.health ? round(entity.health.current) : null,
                 max_hp: entity.health ? round(entity.health.max) : null
             };
+            if (entity.destroyed) continue;
             for (const [bodyId, body] of entity.bodies) {
                 bodies[bodyId] = {
                     x: round(body.position.x),

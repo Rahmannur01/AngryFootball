@@ -1,9 +1,10 @@
 import Matter from 'matter-js';
 
-const { Events } = Matter;
+const { Events, Sleeping } = Matter;
 
 const MIN_IMPACT_SPEED = 0.3;
 const DAMAGE_PER_SPEED = 0.06;
+const DESTRUCTION_WAKE_TICKS = 3;
 
 const DESTRUCTIBLE_HEALTH = Object.freeze({
     destructible_barrel: 2.3,
@@ -43,6 +44,7 @@ export class HealthSystem {
         this.tick = 0;
         this.damageArmed = false;
         this.damageActive = false;
+        this.destructionWakeTicksRemaining = 0;
         this.onCollisionStart = this.onCollisionStart.bind(this);
         Events.on(context.engine, 'collisionStart', this.onCollisionStart);
     }
@@ -62,10 +64,32 @@ export class HealthSystem {
     endShot() {
         this.damageArmed = false;
         this.damageActive = false;
+        this.destructionWakeTicksRemaining = 0;
     }
 
     setTick(tick) {
         this.tick = tick;
+    }
+
+    beforeTick() {
+        if (this.destructionWakeTicksRemaining <= 0) return;
+        this.wakeDynamicBodies();
+        this.destructionWakeTicksRemaining -= 1;
+    }
+
+    wakeAfterDestruction() {
+        this.wakeDynamicBodies();
+        this.destructionWakeTicksRemaining = DESTRUCTION_WAKE_TICKS;
+    }
+
+    wakeDynamicBodies() {
+        for (const entity of this.context.entities.values()) {
+            if (entity.destroyed) continue;
+            for (const body of entity.bodies.values()) {
+                if (body.isStatic || body.isSensor) continue;
+                Sleeping.set(body.parent || body, false);
+            }
+        }
     }
 
     isBall(body) {
@@ -168,6 +192,7 @@ export class HealthSystem {
             entity_id: target.id
         });
         this.context.destroyEntity(target.id);
+        if (target.kind !== 'character') this.wakeAfterDestruction();
     }
 
     dispose() {

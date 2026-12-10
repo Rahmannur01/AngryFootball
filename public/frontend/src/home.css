@@ -198,6 +198,90 @@ a {
     margin-bottom: clamp(26px, 4vw, 42px);
 }
 
+.welcome-meta {
+    display: grid;
+    width: min(100%, 240px);
+    padding: 14px;
+    flex: 0 0 auto;
+    gap: 12px;
+    border: 2px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+}
+
+.welcome-meta__trophies {
+    min-height: 38px;
+    border: 2px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--surface-raised);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.62rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.welcome-meta__trophies:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.achievement-notification {
+    position: fixed;
+    z-index: 180;
+    top: max(18px, env(safe-area-inset-top));
+    left: 50%;
+    display: flex;
+    width: min(calc(100% - 32px), 420px);
+    min-height: 82px;
+    padding: 10px 16px;
+    align-items: center;
+    gap: 14px;
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 6px 6px 0 var(--shadow);
+    transform: translateX(-50%);
+    animation: achievement-notification-enter 180ms ease-out;
+}
+
+.achievement-notification img {
+    width: 58px;
+    height: 58px;
+    object-fit: contain;
+}
+
+.achievement-notification div {
+    display: grid;
+    gap: 4px;
+}
+
+.achievement-notification span {
+    color: var(--accent);
+    font-size: 0.58rem;
+    font-weight: 900;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.achievement-notification strong {
+    font-size: 0.78rem;
+    line-height: 1.25;
+}
+
+@keyframes achievement-notification-enter {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -12px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
 .eyebrow {
     margin: 0 0 9px;
     color: var(--accent);
@@ -231,14 +315,12 @@ h2 {
 
 .level-progress {
     display: grid;
-    width: min(100%, 240px);
-    padding: 14px;
+    width: 100%;
+    padding: 0 0 12px;
     flex: 0 0 auto;
     grid-template-columns: 1fr auto;
     gap: 8px 14px;
-    border: 2px solid var(--line);
-    border-radius: 7px;
-    background: var(--surface);
+    border-bottom: 1px solid var(--line);
     color: var(--muted);
     font-size: 0.66rem;
     font-weight: 800;
@@ -894,6 +976,131 @@ h2 {
     font-weight: 900;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+}
+
+.trophy-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    padding: 24px 24px 30px;
+}
+
+.trophy-room__panel {
+    width: min(100%, 900px);
+}
+
+.trophy-group {
+    min-width: 0;
+}
+
+.trophy-group__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 10px;
+    padding: 0 4px;
+}
+
+.trophy-group__header h3 {
+    margin: 0;
+}
+
+.trophy-shelf {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    padding: 14px;
+    border: 2px solid var(--line);
+    border-radius: 8px;
+    background: #11171c;
+}
+
+.trophy-item {
+    display: flex;
+    min-width: 0;
+    min-height: 220px;
+    padding: 10px 10px 16px;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background: #1a2229;
+    box-shadow: 0 8px 0 #3c4b57, 0 11px 0 #202b34;
+    color: var(--text);
+    cursor: pointer;
+    text-align: left;
+}
+
+.trophy-item:hover,
+.trophy-item:focus-visible,
+.trophy-item--focused {
+    border-color: var(--accent);
+    outline: none;
+    background: #202c35;
+}
+
+.trophy-item__image {
+    display: grid;
+    height: 76px;
+    flex: 0 0 76px;
+    overflow: hidden;
+    padding: 5px;
+    place-items: center;
+    border: 1px solid #8b989f;
+    border-radius: 6px;
+    background: #dce2e5;
+}
+
+.trophy-item__image img {
+    display: block;
+    width: 66px;
+    max-width: 100%;
+    height: 66px;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.trophy-item strong {
+    font-size: 0.7rem;
+    line-height: 1.25;
+}
+
+.trophy-item__description {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.62rem;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.trophy-item--focused .trophy-item__description,
+.trophy-item:focus-visible .trophy-item__description {
+    display: block;
+    overflow: visible;
+}
+
+.trophy-item__status {
+    margin-top: auto;
+    color: var(--muted);
+    font-size: 0.56rem;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.trophy-item--unlocked .trophy-item__status {
+    color: var(--accent);
+}
+
+.trophy-group__empty {
+    margin: 0;
+    padding: 16px;
+    border: 2px dashed var(--line);
+    color: var(--muted);
 }
 
 .roster-groups {
@@ -1832,9 +2039,44 @@ noscript {
     text-align: center;
 }
 
+@media (min-width: 761px) and (max-width: 1000px) {
+    .trophy-shelf {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .trophy-groups {
+        gap: 22px;
+        padding: 16px 16px 22px;
+    }
+
+    .trophy-shelf {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 10px;
+    }
+
+    .trophy-item {
+        min-height: 200px;
+        padding: 8px 8px 14px;
+    }
+
+    .trophy-item__image {
+        height: 64px;
+        flex-basis: 64px;
+    }
+
+    .trophy-item__image img {
+        width: 54px;
+        height: 54px;
+    }
+}
+
 .profile-button:focus-visible,
 .primary-button:focus-visible,
 .secondary-button:focus-visible,
+.welcome-meta__trophies:focus-visible,
 .text-button:focus-visible,
 .roster-dialog__actions button:focus-visible,
 .match-history-dialog__close:focus-visible,
@@ -1886,6 +2128,10 @@ noscript {
 
     .level-progress {
         display: none;
+    }
+
+    .welcome-meta {
+        justify-self: start;
     }
 
     .primary-grid {

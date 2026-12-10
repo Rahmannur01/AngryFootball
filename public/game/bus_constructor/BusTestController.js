@@ -8,6 +8,7 @@ class BusTestController {
     static PHYSICS_STEP_MS = 1000 / 60;
     static SHOT_MAX_TICKS = 1200;
     static SHOT_SETTLED_TICKS = 30;
+    static DESTRUCTION_WAKE_TICKS = 3;
     static SHOT_SAVE_MAX_ATTEMPTS = 3;
     static SHOT_SAVE_RETRY_DELAY_MS = 2000;
 
@@ -40,6 +41,7 @@ class BusTestController {
         this.allDynamicObjects = null;
         this.isShotAbilityUsed = false;
         this.goalScored = false;
+        this.previousGoalBallState = null;
         this.postHit = false;
         this.goalsScored = 0;
         this.currentShot = null;
@@ -49,14 +51,15 @@ class BusTestController {
         this.shotSaveAttempts = 0;
         this.goalCollisionHandler = this.onGoalCollision.bind(this);
         this.shotUsed = BusTestController.MAX_SHOT_COUNT;
-        this.wakeNextFrameTimer = null;
-        this.wakeRetryTimer = null;
+        this.destructionWakeTicksRemaining = 0;
         this.preparation = null;
         this.authoritativeDestroyedIds = new Set();
         this.preparationUpdateHandler =
             this.onPreparationUpdate.bind(this);
         this.shotPhysicsUpdateHandler =
             this.onShotPhysicsUpdate.bind(this);
+        this.beforePhysicsUpdateHandler =
+            this.onBeforePhysicsUpdate.bind(this);
         this.shotPhysics = null;
 
         this.specialShotsLeft = {
@@ -94,6 +97,10 @@ class BusTestController {
                 'afterupdate',
                 this.shotPhysicsUpdateHandler
             );
+            this.scene.matter.world.on(
+                'beforeupdate',
+                this.beforePhysicsUpdateHandler
+            );
             this.goalkeeper = new Goalkeeper(this.scene, {
                 x: this.goal.sprite.x - 150,
                 y: 846,
@@ -128,6 +135,10 @@ class BusTestController {
                 player: this.goalkeeper,
                 isGoalkeeper: true
             });
+            this.health.registerSourceBodies(
+                this.busManager.getObjects(),
+                this.busManager.getCurrentKey()
+            );
             this.health.registerDestructibles(
                 this.busManager.getObjects(),
                 this.busManager.getCurrentKey()
@@ -137,6 +148,7 @@ class BusTestController {
 
             this.isShotAbilityUsed = false;
             this.goalScored = false;
+            this.previousGoalBallState = null;
             this.postHit = false;
             this.shotSaveAttempts = 0;
             this.goalsScored = 0;
@@ -204,6 +216,7 @@ class BusTestController {
             !this.shotPhysics
         ) return;
 
+        this.checkGoalCrossing();
         this.shotPhysics.ticks += 1;
         if (this.isAnyObjectMoving()) {
             this.shotPhysics.settledTicks = 0;
@@ -424,6 +437,8 @@ class BusTestController {
         this.currentShot.client_world = this.getClientWorldState(
             comparisonState
         );
+        this.currentShot.client_trace =
+            this.health?.getDiagnosticTrace?.(this.preparation) || null;
         // Stop the browser world before the HTTP request. Without this,
         // objects keep moving while the server has already serialized its
         // final state, so the next shot starts from two different worlds.
@@ -485,6 +500,7 @@ class BusTestController {
         this.ball.reset();
         this.isShotAbilityUsed = false;
         this.goalScored = false;
+        this.previousGoalBallState = null;
         this.postHit = false;
         this.currentShot = null;
         this.shotStartedAt = null;
@@ -639,6 +655,51 @@ class BusTestController {
                     }
                 ])
             )
+        };
+    }
+
+    getInitialWorldState() {
+        const bodies = this.getAuthoritativeBodyMap();
+        if (this.ball?.sprite?.body) {
+            bodies.set('ball', {
+                body: this.ball.sprite.body,
+                entityId: 'ball'
+            });
+        }
+
+        return {
+            sequence: this.currentShot?.sequence ?? null,
+            bodies: Object.fromEntries([...bodies.entries()].map(
+                ([id, { body }]) => [id, {
+                    x: Number(body.position.x.toFixed(6)),
+                    y: Number(body.position.y.toFixed(6)),
+                    angle: Number(body.angle.toFixed(6)),
+                    velocity_x: Number(body.velocity.x.toFixed(6)),
+                    velocity_y: Number(body.velocity.y.toFixed(6)),
+                    angular_velocity: Number(
+                        body.angularVelocity.toFixed(6)
+                    ),
+                    is_sleeping: body.isSleeping === true,
+                    position_prev_x: Number(
+                        (body.positionPrev?.x ?? body.position.x).toFixed(6)
+                    ),
+                    position_prev_y: Number(
+                        (body.positionPrev?.y ?? body.position.y).toFixed(6)
+                    ),
+                    angle_prev: Number(
+                        (body.anglePrev ?? body.angle).toFixed(6)
+                    ),
+                    constraint_impulse_x: Number(
+                        (body.constraintImpulse?.x ?? 0).toFixed(6)
+                    ),
+                    constraint_impulse_y: Number(
+                        (body.constraintImpulse?.y ?? 0).toFixed(6)
+                    ),
+                    constraint_impulse_angle: Number(
+                        (body.constraintImpulse?.angle ?? 0).toFixed(6)
+                    )
+                }]
+            ))
         };
     }
 
@@ -811,18 +872,15 @@ class BusTestController {
 
     wakeBodiesAfterDestruction() {
         this.wakeDynamicBodies();
+        this.destructionWakeTicksRemaining =
+            BusTestController.DESTRUCTION_WAKE_TICKS;
+    }
 
-        this.wakeNextFrameTimer?.remove(false);
-        this.wakeRetryTimer?.remove(false);
+    onBeforePhysicsUpdate() {
+        if (!this.active || this.destructionWakeTicksRemaining <= 0) return;
 
-        this.wakeNextFrameTimer = this.scene.time.delayedCall(0, () => {
-            this.wakeNextFrameTimer = null;
-            if (this.active) this.wakeDynamicBodies();
-        });
-        this.wakeRetryTimer = this.scene.time.delayedCall(50, () => {
-            this.wakeRetryTimer = null;
-            if (this.active) this.wakeDynamicBodies();
-        });
+        this.wakeDynamicBodies();
+        this.destructionWakeTicksRemaining -= 1;
     }
 
     wakeDynamicBodies() {
@@ -835,18 +893,37 @@ class BusTestController {
     }
 
     freezeDynamicBodies() {
-        const { Body, Sleeping } = Phaser.Physics.Matter.Matter;
+        const { Body, Pairs, Sleeping } = Phaser.Physics.Matter.Matter;
 
         this.getAllDynamicBodies(true).forEach(body => {
             if (this.health?.isBodyPending(body)) return;
             Body.setVelocity(body, { x: 0, y: 0 });
             Body.setAngularVelocity(body, 0);
+            this.resetBodySolverState(body);
             Sleeping.set(body.parent || body, true);
         });
+        const pairs = this.scene.matter.world.engine?.pairs;
+        if (pairs && Pairs?.clear) Pairs.clear(pairs);
+    }
+
+    resetShotSolverState() {
+        const { Pairs } = Phaser.Physics.Matter.Matter;
+
+        this.getAllDynamicBodies(true).forEach(body => {
+            this.resetBodySolverState(body);
+        });
+        const pairs = this.scene.matter.world.engine?.pairs;
+        if (pairs && Pairs?.clear) Pairs.clear(pairs);
     }
 
     onShotAction({ angle, power }) {
         if (this.shotUsed <= 0 || this.preparation?.active) return;
+
+        // Aiming can run several idle Matter ticks after preparation and
+        // rebuild warm contact pairs. The server shoots immediately after
+        // clearing that cache, so reset only solver history here. Ball
+        // velocity has already been assigned and must stay unchanged.
+        this.resetShotSolverState();
 
         const sequence = BusTestController.MAX_SHOT_COUNT -
             this.shotUsed + 1;
@@ -857,8 +934,15 @@ class BusTestController {
             angle,
             power,
             shot_type: 'normal',
-            ability_activation_ms: null
+            ability_activation_ms: null,
+            initial_world: null
         };
+        if (sequence === 1) {
+            this.currentShot.initial_world = this.getInitialWorldState();
+        }
+        this.previousGoalBallState = this.goal?.getBallGoalState(
+            this.ball?.sprite?.body
+        ) || null;
         this.shotSaveAttempts = 0;
         this.shotPhysics = {
             ticks: 0,
@@ -882,7 +966,6 @@ class BusTestController {
         if (!this.active || !this.ball?.hasBeenShot) return;
 
         const ballBody = this.ball.sprite.body;
-        const goalSensor = this.goal?.sensor;
         const postCollider = this.goal?.postCollider;
         const hasCollisionWith = (bodyA, bodyB, target) => {
             const rootBodyA = bodyA.parent || bodyA;
@@ -898,12 +981,20 @@ class BusTestController {
             hasCollisionWith(bodyA, bodyB, postCollider))) {
             this.postHit = true;
         }
+    }
 
-        if (this.goalScored) return;
-        const isGoal = event.pairs.some(({ bodyA, bodyB }) => {
-            return hasCollisionWith(bodyA, bodyB, goalSensor);
-        });
-        if (!isGoal || !this.goal.hasBallCrossedLine(ballBody)) return;
+    checkGoalCrossing() {
+        const ballBody = this.ball?.sprite?.body;
+        if (!ballBody || !this.ball?.isActive || !this.goal) return;
+
+        const previous = this.previousGoalBallState;
+        const current = this.goal.getBallGoalState(ballBody);
+        this.previousGoalBallState = current;
+
+        if (
+            this.goalScored ||
+            !this.goal.hasBallCrossedLine(previous, ballBody)
+        ) return;
 
         this.goalScored = true;
         this.goalsScored += 1;
@@ -942,10 +1033,11 @@ class BusTestController {
             'afterupdate',
             this.shotPhysicsUpdateHandler
         );
-        this.wakeNextFrameTimer?.remove(false);
-        this.wakeNextFrameTimer = null;
-        this.wakeRetryTimer?.remove(false);
-        this.wakeRetryTimer = null;
+        this.scene.matter.world.off(
+            'beforeupdate',
+            this.beforePhysicsUpdateHandler
+        );
+        this.destructionWakeTicksRemaining = 0;
         this.completionRetryTimer?.remove(false);
         this.completionRetryTimer = null;
         this.shotSaveAttempts = 0;

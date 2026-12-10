@@ -76,6 +76,10 @@ class AttackScene extends Phaser.Scene {
             'UniformPipeline',
             UniformPipeline
         );
+        // Keep attack physics on the same fixed 60 Hz step as the headless
+        // simulator. Phaser's Matter runner accumulates render-frame time and
+        // performs one or more fixed updates without tying physics to FPS.
+        this.matter.set60Hz();
         this.matter.world.setBounds(
             0, 0, 2500, 1080, 64,
             true, true, true, true
@@ -180,6 +184,8 @@ class AttackScene extends Phaser.Scene {
                 power: shot.power,
                 shot_type: shot.shot_type,
                 ability_activation_ms: shot.ability_activation_ms,
+                initial_world: shot.initial_world,
+                client_trace: shot.client_trace,
                 client_world: shot.client_world
             }
         );

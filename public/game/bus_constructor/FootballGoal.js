@@ -218,29 +218,37 @@ class FootballGoal {
         return this;
     }
 
-    hasBallCrossedLine(ballBody) {
-        const ballLeftEdge = ballBody?.bounds?.min?.x;
-        const ballTopEdge = ballBody?.bounds?.min?.y;
-        const ballCenterY = ballBody?.position?.y;
-        const horizontalVelocity = ballBody?.velocity?.x;
-        const sensorTopEdge = this.sensor?.bounds?.min?.y;
-        const sensorBottomEdge = this.sensor?.bounds?.max?.y;
+    getBallGoalState(ballBody) {
+        if (!ballBody?.bounds || !ballBody?.position) return null;
 
-        const isMovingIntoGoal = Number.isFinite(horizontalVelocity) &&
-            horizontalVelocity > 0;
-        const isInsideGoalMouth = [
-            ballTopEdge,
-            ballCenterY,
-            sensorTopEdge,
-            sensorBottomEdge
-        ].every(Number.isFinite) &&
-            ballTopEdge >= sensorTopEdge &&
-            ballCenterY <= sensorBottomEdge;
+        const state = {
+            left: ballBody.bounds.min.x,
+            right: ballBody.bounds.max.x,
+            top: ballBody.bounds.min.y,
+            centerY: ballBody.position.y
+        };
+        return Object.values(state).every(Number.isFinite) ? state : null;
+    }
 
-        return Number.isFinite(ballLeftEdge) &&
-            ballLeftEdge >= this.goalLineX &&
-            isMovingIntoGoal &&
-            isInsideGoalMouth;
+    hasBallCrossedLine(previous, ballBody) {
+        const current = this.getBallGoalState(ballBody);
+        if (!previous || !current || !this.sensor) return false;
+
+        const previousEdge = previous.left;
+        const currentEdge = current.left;
+        const crossedLine = previousEdge < this.goalLineX &&
+            currentEdge >= this.goalLineX;
+        if (!crossedLine) return false;
+
+        const progress = (this.goalLineX - previousEdge) /
+            (currentEdge - previousEdge);
+        const topAtLine = previous.top +
+            (current.top - previous.top) * progress;
+        const centerYAtLine = previous.centerY +
+            (current.centerY - previous.centerY) * progress;
+
+        return topAtLine >= this.sensor.bounds.min.y &&
+            centerYAtLine <= this.sensor.bounds.max.y;
     }
 
     destroy() {

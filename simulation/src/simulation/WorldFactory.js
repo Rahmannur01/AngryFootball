@@ -299,22 +299,13 @@ export class WorldFactory {
             destroyEntity(id) {
                 const entity = entities.get(id);
                 if (!entity || entity.destroyed) return;
-                const removedBodyIds = new Set(entity.bodies.keys());
-                for (const [constraintId, constraint] of constraints) {
-                    const externalBodyA = constraint.bodyA?.plugin?.simulation?.id;
-                    const externalBodyB = constraint.bodyB?.plugin?.simulation?.id;
-                    if (removedBodyIds.has(externalBodyA) || removedBodyIds.has(externalBodyB)) {
-                        Composite.remove(engine.world, constraint, true);
-                        constraints.delete(constraintId);
-                    }
-                }
-                for (const [externalId, body] of entity.bodies) {
-                    Composite.remove(engine.world, body, true);
-                    bodyToEntity.delete(body.id);
-                    bodiesByExternalId.delete(externalId);
-                }
-                entity.bodies.clear();
                 entity.destroyed = true;
+                for (const body of entity.bodies.values()) {
+                    body.collisionFilter.mask = 0;
+                    Body.setVelocity(body, { x: 0, y: 0 });
+                    Body.setAngularVelocity(body, 0);
+                    Sleeping.set(body.parent || body, true);
+                }
             }
         };
         return context;

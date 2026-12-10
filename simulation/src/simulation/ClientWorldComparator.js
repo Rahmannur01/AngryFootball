@@ -1,7 +1,8 @@
 import { CLIENT_WORLD_COMPARISON_RULES } from '../config.js';
 
 function isFootballer(entity) {
-    return entity.id.startsWith('footballer:');
+    return entity.id === 'goalkeeper' ||
+        entity.id.startsWith('footballer:');
 }
 
 function isObject(entity) {
@@ -24,6 +25,80 @@ function countDestroyed(entities, isDestroyed, predicate) {
         if (predicate(entity) && isDestroyed(entity.id)) count += 1;
     }
     return count;
+}
+
+function angularDifference(left, right) {
+    return Math.abs(Math.atan2(
+        Math.sin(left - right),
+        Math.cos(left - right)
+    ));
+}
+
+export function compareInitialClientWorld({ clientWorld, serverState }) {
+    const clientBodies = clientWorld?.bodies ?? {};
+    const serverBodies = new Map(
+        (serverState?.bodies ?? []).map(body => [body.id, body])
+    );
+    const structureErrors = [];
+
+    for (const bodyId of Object.keys(clientBodies)) {
+        if (!serverBodies.has(bodyId)) {
+            structureErrors.push(`unknown_body:${bodyId}`);
+        }
+    }
+    for (const bodyId of serverBodies.keys()) {
+        if (!Object.hasOwn(clientBodies, bodyId)) {
+            structureErrors.push(`missing_body:${bodyId}`);
+        }
+    }
+
+    let compared = 0;
+    let totalPositionDifference = 0;
+    let maxPositionDifference = 0;
+    let maxPositionBody = null;
+    let totalAngleDifference = 0;
+    let maxAngleDifference = 0;
+    let maxAngleBody = null;
+
+    for (const [bodyId, clientBody] of Object.entries(clientBodies)) {
+        const serverBody = serverBodies.get(bodyId);
+        if (!serverBody) continue;
+
+        const positionDifference = Math.hypot(
+            clientBody.x - serverBody.x,
+            clientBody.y - serverBody.y
+        );
+        const angleDifference = angularDifference(
+            clientBody.angle,
+            serverBody.angle
+        );
+        compared += 1;
+        totalPositionDifference += positionDifference;
+        totalAngleDifference += angleDifference;
+        if (positionDifference > maxPositionDifference) {
+            maxPositionDifference = positionDifference;
+            maxPositionBody = bodyId;
+        }
+        if (angleDifference > maxAngleDifference) {
+            maxAngleDifference = angleDifference;
+            maxAngleBody = bodyId;
+        }
+    }
+
+    return {
+        compared,
+        position_average_px: Number((
+            compared > 0 ? totalPositionDifference / compared : 0
+        ).toFixed(3)),
+        position_max_px: Number(maxPositionDifference.toFixed(3)),
+        position_max_body: maxPositionBody,
+        angle_average_rad: Number((
+            compared > 0 ? totalAngleDifference / compared : 0
+        ).toFixed(6)),
+        angle_max_rad: Number(maxAngleDifference.toFixed(6)),
+        angle_max_body: maxAngleBody,
+        structure_errors: structureErrors
+    };
 }
 
 export function compareClientWorld({

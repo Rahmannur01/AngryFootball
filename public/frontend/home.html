@@ -32,6 +32,25 @@
             </div>
         </header>
 
+        <aside
+            v-if="state.achievementNotification"
+            :key="state.achievementNotification.id"
+            class="achievement-notification"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+        >
+            <img
+                :src="state.achievementNotification.image"
+                alt=""
+                decoding="async"
+            >
+            <div>
+                <span>Получен новый трофей</span>
+                <strong>{{ state.achievementNotification.title }}</strong>
+            </div>
+        </aside>
+
         <section v-if="state.isLoading" class="loading-state" aria-live="polite">
             <span class="loading-ball" aria-hidden="true"></span>
             <span>Загружаем команду…</span>
@@ -43,10 +62,24 @@
                     <p class="eyebrow">Командный штаб</p>
                     <h1 id="welcome-title">Собери команду. Построй защиту.</h1>
                 </div>
-                <div class="level-progress" aria-label="Прогресс первого уровня">
-                    <span>Уровень 1</span>
-                    <strong>0 / 100 XP</strong>
-                    <div class="progress-track"><span style="width: 0%"></span></div>
+                <div class="welcome-meta">
+                    <div
+                        class="level-progress"
+                        aria-label="Прогресс первого уровня"
+                    >
+                        <span>Уровень 1</span>
+                        <strong>0 / 100 XP</strong>
+                        <div class="progress-track">
+                            <span style="width: 0%"></span>
+                        </div>
+                    </div>
+                    <button
+                        class="welcome-meta__trophies"
+                        type="button"
+                        @click="openTrophyRoom"
+                    >
+                        Комната трофеев
+                    </button>
                 </div>
             </section>
 
@@ -269,6 +302,96 @@
                     </div>
                 </article>
             </section>
+        </div>
+
+        <div
+            v-if="state.isTrophyRoomVisible"
+            class="roster-dialog trophy-room-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trophy-room-title"
+            @click.self="closeTrophyRoom"
+        >
+            <article class="roster-dialog__panel trophy-room__panel">
+                <header class="roster-dialog__header">
+                    <div>
+                        <p class="eyebrow">Награды игрока</p>
+                        <h2 id="trophy-room-title">Комната трофеев</h2>
+                    </div>
+                    <div class="roster-dialog__actions">
+                        <button
+                            type="button"
+                            aria-label="Закрыть комнату трофеев"
+                            @click="closeTrophyRoom"
+                        >
+                            Закрыть
+                        </button>
+                    </div>
+                </header>
+
+                <div class="trophy-groups">
+                    <section
+                        v-for="group in trophyGroups"
+                        :key="group.key"
+                        class="trophy-group"
+                        :aria-labelledby="`trophy-group-${group.key}`"
+                    >
+                        <header class="trophy-group__header">
+                            <h3 :id="`trophy-group-${group.key}`">
+                                {{ group.title }}
+                            </h3>
+                            <span>
+                                {{ group.unlockedCount }} /
+                                {{ group.achievements.length }}
+                            </span>
+                        </header>
+
+                        <div
+                            v-if="group.achievements.length"
+                            class="trophy-shelf"
+                            :aria-label="group.title"
+                        >
+                            <button
+                                v-for="achievement in group.achievements"
+                                :key="achievement.id"
+                                type="button"
+                                class="trophy-item"
+                                :class="{
+                                    'trophy-item--unlocked': achievement.unlocked,
+                                    'trophy-item--focused':
+                                        achievement.id === state.focusedAchievementId
+                                }"
+                                @focus="focusAchievement(achievement.id)"
+                                @mouseenter="focusAchievement(achievement.id)"
+                                @click="focusAchievement(achievement.id)"
+                            >
+                                <span class="trophy-item__image">
+                                    <img
+                                        :src="achievement.image"
+                                        :alt="achievement.unlocked
+                                            ? achievement.title
+                                            : `Силуэт награды: ${achievement.title}`"
+                                        loading="lazy"
+                                        decoding="async"
+                                    >
+                                </span>
+                                <strong>{{ achievement.title }}</strong>
+                                <span class="trophy-item__description">
+                                    {{ achievement.description }}
+                                </span>
+                                <span class="trophy-item__status">
+                                    {{ achievement.unlocked
+                                        ? 'Получено'
+                                        : 'Не получено' }}
+                                </span>
+                            </button>
+                        </div>
+                        <p v-else class="trophy-group__empty">
+                            В этой группе пока нет наград.
+                        </p>
+                    </section>
+                </div>
+            </article>
         </div>
 
         <div
