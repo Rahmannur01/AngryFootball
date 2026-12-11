@@ -13,8 +13,8 @@ npm start
 ```
 
 The service listens on `0.0.0.0:3000` by default. Override `HOST` or `PORT`
-when necessary. It starts two simulation worker threads by default. Set
-`SIMULATION_WORKERS=1` to reduce the pool; values above two are rejected.
+when necessary. It starts one simulation worker thread. Values other than
+`SIMULATION_WORKERS=1` are rejected.
 
 Build the standalone container from the `Project` directory because the
 image includes the shared game data files:
@@ -166,7 +166,7 @@ curl -sS \
   corresponding frontend responsibilities.
 - `simulation/ShotSimulator.js` advances a fixed-timestep simulation until
   the world settles and returns one compact mutable-state snapshot.
-- `workers/SimulationWorkerPool.js` keeps at most two simulations running in
+- `workers/SimulationWorkerPool.js` keeps at most one simulation running in
   parallel and places additional requests in a FIFO queue.
 - `http/` is only a thin transport layer; it contains no game rules.
 

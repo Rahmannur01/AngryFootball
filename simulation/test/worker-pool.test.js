@@ -26,8 +26,8 @@ function request() {
     };
 }
 
-test('runs two simulations and queues the third one', async (context) => {
-    const pool = new SimulationWorkerPool({ size: 2 });
+test('runs one simulation and queues the remaining ones', async (context) => {
+    const pool = new SimulationWorkerPool();
     context.after(() => pool.close());
 
     const jobs = [
@@ -37,16 +37,16 @@ test('runs two simulations and queues the third one', async (context) => {
     ];
 
     assert.deepEqual(pool.getStats(), {
-        workers: 2,
-        busy_workers: 2,
-        queued_jobs: 1
+        workers: 1,
+        busy_workers: 1,
+        queued_jobs: 2
     });
 
     const results = await Promise.all(jobs);
     assert.equal(results.length, 3);
     assert.ok(results.every((result) => result.result.goal_scored));
     assert.deepEqual(pool.getStats(), {
-        workers: 2,
+        workers: 1,
         busy_workers: 0,
         queued_jobs: 0
     });
@@ -62,9 +62,9 @@ test('preserves validation errors across the worker boundary', async (context) =
     );
 });
 
-test('does not allow more than two simulation workers', () => {
+test('does not allow more than one simulation worker', () => {
     assert.throws(
-        () => new SimulationWorkerPool({ size: 3 }),
-        /between 1 and 2/
+        () => new SimulationWorkerPool({ size: 2 }),
+        /between 1 and 1/
     );
 });

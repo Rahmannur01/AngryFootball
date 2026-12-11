@@ -60,7 +60,7 @@ services:
       dockerfile: simulation/Dockerfile
     container_name: angryfootball_simulation
     environment:
-      - SIMULATION_WORKERS=${SIMULATION_WORKERS:-2}
+      - SIMULATION_WORKERS=${SIMULATION_WORKERS:-1}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/health"]
       interval: 5s
