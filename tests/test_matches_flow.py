@@ -418,6 +418,10 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             select(Match).where(Match.match_key == created.match_key)
         )
         assert persisted_before_first is not None
+        assert (
+            persisted_before_first.expires_at -
+            persisted_before_first.created_at
+        ) == timedelta(minutes=20)
         competing_shot_key = uuid4()
         await repository.claim_match_shot(
             session,
@@ -724,6 +728,11 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             attacker_id=stranger.id,
             defender_id=attacker.id,
             defense_snapshot={"bus_id": bus.id, "players": []},
+            world_snapshot={"schema_version": 2, "sequence": 1},
+            world_source=MatchWorldSource.CLIENT,
+            processing_shot_key=uuid4(),
+            processing_sequence=2,
+            processing_started_at=now - timedelta(hours=1),
             status=MatchStatus.CREATED,
             created_at=now - timedelta(hours=2),
             expires_at=now - timedelta(hours=1),
@@ -739,6 +748,42 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         assert len(stale_history.matches) == 1
         assert stale_history.matches[0].match_key == stale_match.match_key
         assert stale_history.matches[0].status == MatchStatus.EXPIRED
+        await session.refresh(stale_match)
+        assert stale_match.world_snapshot is None
+        assert stale_match.world_source is None
+        assert stale_match.processing_shot_key is None
+        assert stale_match.processing_sequence is None
+        assert stale_match.processing_started_at is None
+
+        access_expired_match = Match(
+            attacker_id=stranger.id,
+            defender_id=attacker.id,
+            defense_snapshot={"bus_id": bus.id, "players": []},
+            world_snapshot={"schema_version": 2, "sequence": 1},
+            world_source=MatchWorldSource.SERVER,
+            processing_shot_key=uuid4(),
+            processing_sequence=2,
+            processing_started_at=now - timedelta(hours=1),
+            status=MatchStatus.CREATED,
+            created_at=now - timedelta(hours=2),
+            expires_at=now - timedelta(hours=1),
+        )
+        session.add(access_expired_match)
+        await session.commit()
+
+        with pytest.raises(service.MatchExpiredError):
+            await service.get_match(
+                session,
+                access_expired_match.match_key,
+                stranger.id,
+            )
+        await session.refresh(access_expired_match)
+        assert access_expired_match.status == MatchStatus.EXPIRED
+        assert access_expired_match.world_snapshot is None
+        assert access_expired_match.world_source is None
+        assert access_expired_match.processing_shot_key is None
+        assert access_expired_match.processing_sequence is None
+        assert access_expired_match.processing_started_at is None
 
         with pytest.raises(repository.InvalidMatchDataError):
             await service.get_match_history(

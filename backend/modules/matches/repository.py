@@ -575,7 +575,14 @@ async def expire_stale_matches(
             Match.status == MatchStatus.CREATED,
             Match.expires_at <= expired_before,
         )
-        .values(status=MatchStatus.EXPIRED)
+        .values(
+            status=MatchStatus.EXPIRED,
+            world_snapshot=None,
+            world_source=None,
+            processing_shot_key=None,
+            processing_sequence=None,
+            processing_started_at=None,
+        )
         .execution_options(synchronize_session=False)
     )
 
@@ -1007,6 +1014,12 @@ async def set_match_status(
         raise InvalidMatchDataError("Передан некорректный статус матча")
 
     match.status = status
+    if status == MatchStatus.EXPIRED:
+        match.world_snapshot = None
+        match.world_source = None
+        match.processing_shot_key = None
+        match.processing_sequence = None
+        match.processing_started_at = None
     try:
         await db.commit()
         await db.refresh(match)
