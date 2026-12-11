@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.core.logging import logger
 from backend.database import DBSession
 from backend.modules.auth import schemas as auth_schemas
 from backend.modules.auth import service as auth_service
@@ -63,4 +64,12 @@ async def get_my_footballers(
             )
         )
 
+    logger.info(
+        "User footballers loaded",
+        extra={
+            "event": "team.footballers_loaded",
+            "user_id": current_user.id,
+            "player_count": len(response),
+        },
+    )
     return response

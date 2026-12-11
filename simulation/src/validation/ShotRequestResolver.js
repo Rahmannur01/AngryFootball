@@ -106,195 +106,27 @@ function validateClientWorld(value, sequence, path = 'client_world') {
     return { sequence, entities, bodies };
 }
 
-function validateInitialClientWorld(value, sequence) {
+function validateBombDiagnostic(value) {
     if (value === undefined || value === null) return null;
-    if (sequence !== 1) {
-        throw new ValidationError(
-            'initial_world: is only allowed for the first shot'
-        );
+    const diagnostic = requireObject(value, 'bomb_diagnostic');
+    if (!Number.isInteger(diagnostic.tick) ||
+        diagnostic.tick < 0 || diagnostic.tick > 1200) {
+        throw new ValidationError('bomb_diagnostic.tick: invalid tick');
     }
-
-    const world = requireObject(value, 'initial_world');
-    if (world.sequence !== sequence) {
-        throw new ValidationError(
-            'initial_world.sequence: must match sequence'
-        );
-    }
-    const bodyInput = requireObject(world.bodies, 'initial_world.bodies');
-    if (Object.keys(bodyInput).length > WORLD_LIMITS.maxBodies) {
-        throw new ValidationError(
-            `initial_world: cannot contain more than ${WORLD_LIMITS.maxBodies} entries`
-        );
-    }
-
-    const bodies = {};
-    for (const [id, input] of Object.entries(bodyInput)) {
-        if (!id) {
-            throw new ValidationError('initial_world.bodies: empty id');
-        }
-        const body = requireObject(input, `initial_world.bodies.${id}`);
-        bodies[id] = {
-            x: finite(
-                body.x,
-                `initial_world.bodies.${id}.x`,
-                -WORLD_LIMITS.maxCoordinate,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            y: finite(
-                body.y,
-                `initial_world.bodies.${id}.y`,
-                -WORLD_LIMITS.maxCoordinate,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            angle: finite(
-                body.angle,
-                `initial_world.bodies.${id}.angle`,
-                -WORLD_LIMITS.maxCoordinate,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            velocity_x: finite(
-                body.velocity_x,
-                `initial_world.bodies.${id}.velocity_x`,
-                -WORLD_LIMITS.maxSpeed,
-                WORLD_LIMITS.maxSpeed
-            ),
-            velocity_y: finite(
-                body.velocity_y,
-                `initial_world.bodies.${id}.velocity_y`,
-                -WORLD_LIMITS.maxSpeed,
-                WORLD_LIMITS.maxSpeed
-            ),
-            angular_velocity: finite(
-                body.angular_velocity,
-                `initial_world.bodies.${id}.angular_velocity`,
-                -WORLD_LIMITS.maxSpeed,
-                WORLD_LIMITS.maxSpeed
-            ),
-            is_sleeping: (() => {
-                if (typeof body.is_sleeping !== 'boolean') {
-                    throw new ValidationError(
-                        `initial_world.bodies.${id}.is_sleeping: ` +
-                        'must be a boolean'
-                    );
-                }
-                return body.is_sleeping;
-            })(),
-            position_prev_x: finite(
-                body.position_prev_x,
-                `initial_world.bodies.${id}.position_prev_x`,
-                -WORLD_LIMITS.maxCoordinate,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            position_prev_y: finite(
-                body.position_prev_y,
-                `initial_world.bodies.${id}.position_prev_y`,
-                -WORLD_LIMITS.maxCoordinate,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            angle_prev: finite(
-                body.angle_prev,
-                `initial_world.bodies.${id}.angle_prev`,
-                -WORLD_LIMITS.maxCoordinate,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            constraint_impulse_x: finite(
-                body.constraint_impulse_x,
-                `initial_world.bodies.${id}.constraint_impulse_x`,
-                -WORLD_LIMITS.maxSpeed,
-                WORLD_LIMITS.maxSpeed
-            ),
-            constraint_impulse_y: finite(
-                body.constraint_impulse_y,
-                `initial_world.bodies.${id}.constraint_impulse_y`,
-                -WORLD_LIMITS.maxSpeed,
-                WORLD_LIMITS.maxSpeed
-            ),
-            constraint_impulse_angle: finite(
-                body.constraint_impulse_angle,
-                `initial_world.bodies.${id}.constraint_impulse_angle`,
-                -WORLD_LIMITS.maxSpeed,
-                WORLD_LIMITS.maxSpeed
-            )
-        };
-    }
-
-    return { sequence, bodies };
-}
-
-function validateClientTrace(value, sequence) {
-    if (value === undefined || value === null) return null;
-    if (sequence !== 1) {
-        throw new ValidationError(
-            'client_trace: is only allowed for the first shot'
-        );
-    }
-
-    const trace = requireObject(value, 'client_trace');
-    if (trace.sequence !== sequence) {
-        throw new ValidationError(
-            'client_trace.sequence: must match sequence'
-        );
-    }
-    if (!Number.isInteger(trace.preparation_ticks) ||
-        trace.preparation_ticks <= 0) {
-        throw new ValidationError(
-            'client_trace.preparation_ticks: must be a positive integer'
-        );
-    }
-    if (!['settled', 'max_ticks'].includes(trace.preparation_status)) {
-        throw new ValidationError(
-            'client_trace.preparation_status: invalid status'
-        );
-    }
-    if (!Array.isArray(trace.events) || trace.events.length > 500) {
-        throw new ValidationError(
-            'client_trace.events: must contain at most 500 entries'
-        );
-    }
-
-    const events = trace.events.map((value, index) => {
-        const path = `client_trace.events[${index}]`;
-        const event = requireObject(value, path);
-        if (!Number.isInteger(event.tick) || event.tick <= 0) {
-            throw new ValidationError(`${path}.tick: must be a positive integer`);
-        }
-        if (typeof event.entity_id !== 'string' ||
-            event.entity_id.length === 0 || event.entity_id.length > 200) {
-            throw new ValidationError(`${path}.entity_id: invalid id`);
-        }
-        if (event.source_id !== null &&
-            (typeof event.source_id !== 'string' ||
-                event.source_id.length === 0 || event.source_id.length > 200)) {
-            throw new ValidationError(`${path}.source_id: invalid id`);
-        }
-        if (typeof event.destroyed !== 'boolean') {
-            throw new ValidationError(`${path}.destroyed: must be a boolean`);
-        }
-        return {
-            tick: event.tick,
-            entity_id: event.entity_id,
-            source_id: event.source_id,
-            impact_speed: finite(
-                event.impact_speed,
-                `${path}.impact_speed`,
-                0,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            damage: finite(
-                event.damage,
-                `${path}.damage`,
-                0,
-                WORLD_LIMITS.maxCoordinate
-            ),
-            destroyed: event.destroyed
-        };
-    });
-
     return {
-        sequence,
-        preparation_ticks: trace.preparation_ticks,
-        preparation_status: trace.preparation_status,
-        events
+        tick: diagnostic.tick,
+        x: finite(
+            diagnostic.x,
+            'bomb_diagnostic.x',
+            -WORLD_LIMITS.maxCoordinate,
+            WORLD_LIMITS.maxCoordinate
+        ),
+        y: finite(
+            diagnostic.y,
+            'bomb_diagnostic.y',
+            -WORLD_LIMITS.maxCoordinate,
+            WORLD_LIMITS.maxCoordinate
+        )
     };
 }
 
@@ -358,13 +190,8 @@ export class ShotRequestResolver {
                     request.client_world,
                     sequence
                 ),
-                initialClientWorld: validateInitialClientWorld(
-                    request.initial_world,
-                    sequence
-                ),
-                clientTrace: validateClientTrace(
-                    request.client_trace,
-                    sequence
+                clientBombDiagnostic: validateBombDiagnostic(
+                    request.bomb_diagnostic
                 ),
                 rulesVersion
             };
@@ -406,13 +233,8 @@ export class ShotRequestResolver {
             ...normalized,
             sequence,
             clientWorld: validateClientWorld(request.client_world, sequence),
-            initialClientWorld: validateInitialClientWorld(
-                request.initial_world,
-                sequence
-            ),
-            clientTrace: validateClientTrace(
-                request.client_trace,
-                sequence
+            clientBombDiagnostic: validateBombDiagnostic(
+                request.bomb_diagnostic
             ),
             rulesVersion: resolved.rulesVersion,
             defense: resolved.defense,

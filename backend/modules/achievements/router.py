@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.core.logging import logger
 from backend.database import DBSession
 from backend.modules.achievements import repository, schemas, service
 from backend.modules.auth import schemas as auth_schemas
@@ -43,6 +44,15 @@ async def check_achievements(
             detail="Не удалось проверить игровые задания.",
         ) from error
 
+    logger.info(
+        "Achievements checked",
+        extra={
+            "event": "achievement.checked",
+            "user_id": current_user.id,
+            "achievement_count": len(result.achievements),
+            "awarded_count": len(result.newly_awarded_ids),
+        },
+    )
     return schemas.AchievementCheckResponse(
         achievements=[
             schemas.AchievementResponse(

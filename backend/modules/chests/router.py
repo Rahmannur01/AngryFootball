@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.core.logging import logger
 from backend.database import DBSession
 from backend.modules.auth import schemas as auth_schemas
 from backend.modules.auth import service as auth_service
@@ -39,6 +40,14 @@ async def get_chests(db: DBSession, current_user: CurrentUser) -> chests_schemas
             detail="Не удалось получить стартовые сундуки.",
         ) from error
 
+    logger.info(
+        "User chests loaded",
+        extra={
+            "event": "chest.listed",
+            "user_id": current_user.id,
+            "chest_count": len(chests),
+        },
+    )
     return chests_schemas.ChestsResponse(chests=chests)
 
 
@@ -70,6 +79,14 @@ async def open_start_pack(db: DBSession, current_user: CurrentUser) -> chests_sc
             detail="Не удалось открыть стартовые сундуки.",
         ) from error
 
+    logger.info(
+        "Starter pack opened",
+        extra={
+            "event": "chest.start_pack_opened",
+            "user_id": current_user.id,
+            "reward_count": len(rewards),
+        },
+    )
     return chests_schemas.OpenedStarterChestsResponse(
         rewards=[
             chests_schemas.StarterChestReward(
@@ -102,4 +119,13 @@ async def reveal_chests(db: DBSession, payload: chests_schemas.RevealChestsReque
             detail="Не удалось сохранить просмотренные сундуки.",
         ) from error
 
+    logger.info(
+        "User chests revealed",
+        extra={
+            "event": "chest.revealed",
+            "user_id": current_user.id,
+            "requested_count": len(payload.chest_ids),
+            "chest_count": len(chests),
+        },
+    )
     return chests_schemas.ChestsResponse(chests=chests)

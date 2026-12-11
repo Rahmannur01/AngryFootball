@@ -20,8 +20,7 @@ export const SIMULATION_DEFAULTS = Object.freeze({
 // falls into place. The headless simulator advances the same number of fixed
 // Matter ticks without waiting in real time.
 export const PRE_SHOT_PREPARATION = Object.freeze({
-    maxDurationMs: 1_000,
-    settleDurationMs: 500
+    maxDurationMs: 1_000
 });
 
 export const WORLD_LIMITS = Object.freeze({
@@ -39,11 +38,16 @@ export const CLIENT_WORLD_COMPARISON_RULES = Object.freeze({
     maxClientExtraDefeatedFootballers: 1,
     maxAverageExtraFootballerDamage: 0.45,
     maxSingleExtraFootballerDamage: 0.85,
-    maxFirstShotSingleExtraFootballerDamage: 1.25,
-    maxAveragePositionDifferencePx: 200
+    maxAveragePositionDifferencePx: 200,
+    maxFirstShotClientExtraDestroyedObjects: 3,
+    maxFirstShotClientExtraDefeatedFootballers: 2,
+    maxFirstShotAverageExtraFootballerDamage: 0.55,
+    maxFirstShotSingleExtraFootballerDamage: 1.55,
+    maxFirstShotAveragePositionDifferencePx: 250
 });
 
-export const INITIAL_WORLD_SYNC_RULES = Object.freeze({
-    maxPositionDifferencePx: 3,
-    maxAngleDifferenceRad: 0.1
+// The browser bomb center is accepted only when it is close to the
+// independently simulated server ball position on the same physics tick.
+export const BOMB_CENTER_SYNC_RULES = Object.freeze({
+    maxClientCenterDifferencePx: 5
 });

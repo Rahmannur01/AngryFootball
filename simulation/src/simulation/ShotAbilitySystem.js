@@ -1,4 +1,5 @@
 import Matter from 'matter-js';
+import { BOMB_CENTER_SYNC_RULES } from '../config.js';
 
 const { Body, Sleeping } = Matter;
 
@@ -7,12 +8,20 @@ const BOMB_FORCE = 0.37;
 const BOMB_RADIUS = 300;
 
 export class ShotAbilitySystem {
-    constructor(context, healthSystem, shot, stepMs, events) {
+    constructor(
+        context,
+        healthSystem,
+        shot,
+        stepMs,
+        events,
+        clientBombDiagnostic = null
+    ) {
         this.context = context;
         this.healthSystem = healthSystem;
         this.shot = shot;
         this.stepMs = stepMs;
         this.events = events;
+        this.clientBombDiagnostic = clientBombDiagnostic;
         this.activated = false;
     }
 
@@ -44,7 +53,20 @@ export class ShotAbilitySystem {
 
     activateBomb(tick) {
         const ballBody = this.context.ball.body;
-        const center = { ...ballBody.position };
+        const serverBallCenter = { ...ballBody.position };
+        const clientCenter = this.clientBombDiagnostic;
+        const centerDifference = clientCenter
+            ? Math.hypot(
+                clientCenter.x - serverBallCenter.x,
+                clientCenter.y - serverBallCenter.y
+            )
+            : null;
+        const useClientCenter = clientCenter?.tick === tick &&
+            centerDifference <=
+                BOMB_CENTER_SYNC_RULES.maxClientCenterDifferencePx;
+        const center = useClientCenter
+            ? { x: clientCenter.x, y: clientCenter.y }
+            : serverBallCenter;
         this.healthSystem.activateDamage();
 
         for (const entity of this.context.entities.values()) {

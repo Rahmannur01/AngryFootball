@@ -38,7 +38,7 @@ test('invalid shot request returns a validation error', async (context) => {
     assert.equal(body.error.code, 'invalid_simulation_request');
 });
 
-test('successful simulations print one compact summary', async (context) => {
+test('successful simulations do not write console summaries', async (context) => {
     const messages = [];
     const simulationService = {
         async simulateShot() {
@@ -78,15 +78,10 @@ test('successful simulations print one compact summary', async (context) => {
     });
 
     assert.equal(response.status, 200);
-    assert.equal(messages.length, 1);
-    assert.equal(
-        messages[0],
-        '[simulation] shot=3 diff=unavailable goal=false post_hit=true ' +
-        'saved=server'
-    );
+    assert.deepEqual(messages, []);
 });
 
-test('world comparison is logged without changing the response', async (context) => {
+test('client comparison data does not produce console logs', async (context) => {
     const messages = [];
     const simulatedResult = {
         sequence: 1,
@@ -160,19 +155,6 @@ test('world comparison is logged without changing the response', async (context)
                 sequence: 1,
                 source: { type: 'defense' },
                 shot: { angle: -0.5, power: 1 },
-                client_trace: {
-                    sequence: 1,
-                    preparation_ticks: 60,
-                    preparation_status: 'settled',
-                    events: [{
-                        tick: 12,
-                        entity_id: 'footballer:1',
-                        source_id: 'ball',
-                        impact_speed: 8.5,
-                        damage: 0.51,
-                        destroyed: false
-                    }]
-                },
                 client_world: {
                     sequence: 1,
                     entities: {
@@ -187,14 +169,6 @@ test('world comparison is logged without changing the response', async (context)
     );
 
     assert.deepEqual(await response.json(), simulatedResult);
-    assert.deepEqual(messages, [
-        '[simulation] shot=1 diff_objects=0 diff_footballers=0 ' +
-        'diff_hp_avg=0 diff_hp_max=0 ' +
-        'diff_position_avg_px=0 structure_errors=0 goal=false ' +
-        'post_hit=false saved=client event_trace=match ' +
-        'client_events=1 server_events=1 client_preparation_ticks=60 ' +
-        'client_preparation_status=settled server_preparation_ticks=60 ' +
-        'server_preparation_status=settled'
-    ]);
+    assert.deepEqual(messages, []);
 });
 

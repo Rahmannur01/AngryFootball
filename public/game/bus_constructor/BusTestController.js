@@ -4,7 +4,6 @@ class BusTestController {
     static MAX_BOMB_SHOT = 3;
     static MAX_BOOST_SHOT = 3;
     static PREPARATION_MAX_TICKS = 60;
-    static PREPARATION_SETTLED_TICKS = 30;
     static PHYSICS_STEP_MS = 1000 / 60;
     static SHOT_MAX_TICKS = 1200;
     static SHOT_SETTLED_TICKS = 30;
@@ -135,10 +134,6 @@ class BusTestController {
                 player: this.goalkeeper,
                 isGoalkeeper: true
             });
-            this.health.registerSourceBodies(
-                this.busManager.getObjects(),
-                this.busManager.getCurrentKey()
-            );
             this.health.registerDestructibles(
                 this.busManager.getObjects(),
                 this.busManager.getCurrentKey()
@@ -234,6 +229,7 @@ class BusTestController {
     }
 
     beginPreparation(sequence) {
+        this.scene.matter.world.resume();
         this.scene.matter.world.off(
             'afterupdate',
             this.preparationUpdateHandler
@@ -242,7 +238,6 @@ class BusTestController {
             active: true,
             sequence,
             ticks: 0,
-            settledTicks: 0,
             status: null
         };
         this.ballControls?.setGameFinished(true);
@@ -256,19 +251,11 @@ class BusTestController {
         if (!this.preparation?.active || !this.active) return;
 
         this.preparation.ticks += 1;
-        if (this.isAnyObjectMoving(0.05, 0.01, true)) {
-            this.preparation.settledTicks = 0;
-        } else {
-            this.preparation.settledTicks += 1;
-        }
-
-        const settled = this.preparation.settledTicks >=
-            BusTestController.PREPARATION_SETTLED_TICKS;
         const reachedLimit = this.preparation.ticks >=
             BusTestController.PREPARATION_MAX_TICKS;
-        if (!settled && !reachedLimit) return;
+        if (!reachedLimit) return;
 
-        this.completePreparation(settled ? 'settled' : 'max_ticks');
+        this.completePreparation('max_ticks');
     }
 
     completePreparation(status) {
@@ -282,6 +269,7 @@ class BusTestController {
         );
         this.preparation.active = false;
         this.preparation.status = status;
+        this.scene.matter.world.pause();
         this.ballControls?.setGameFinished(false);
     }
 
@@ -357,7 +345,7 @@ class BusTestController {
         const activationTick = Number.isInteger(clock?.tick)
             ? clock.tick + 1
             : null;
-        const used = this.explode();
+        const used = this.explode(0.37, 300, activationTick);
         if (used) {
             this.currentShot.shot_type = 'bomb';
             // The click occurs after the current Matter update. The force
@@ -389,7 +377,7 @@ class BusTestController {
         return true;
     }
 
-    explode(power = 0.37, radius = 300) {
+    explode(power = 0.37, radius = 300, activationTick = null) {
         if (!this.ball?.hasBeenShot || power <= 0 || radius <= 0) {
             return false;
         }
@@ -425,6 +413,12 @@ class BusTestController {
             });
         }
 
+        this.currentShot.bomb_diagnostic = {
+            tick: activationTick,
+            x: center.x,
+            y: center.y
+        };
+
         this.particles.spawnExplosionParticles(center.x, center.y);
 
         return true;
@@ -437,8 +431,6 @@ class BusTestController {
         this.currentShot.client_world = this.getClientWorldState(
             comparisonState
         );
-        this.currentShot.client_trace =
-            this.health?.getDiagnosticTrace?.(this.preparation) || null;
         // Stop the browser world before the HTTP request. Without this,
         // objects keep moving while the server has already serialized its
         // final state, so the next shot starts from two different worlds.
@@ -590,7 +582,7 @@ class BusTestController {
     }
 
     getComparisonState() {
-        const round = value => Number(value.toFixed(6));
+        const round = value => value;
         const targets = this.health?.getTargets?.() || [];
         const targetById = new Map(targets.map(target => [
             this.health.getTargetDiagnosticId(target),
@@ -655,51 +647,6 @@ class BusTestController {
                     }
                 ])
             )
-        };
-    }
-
-    getInitialWorldState() {
-        const bodies = this.getAuthoritativeBodyMap();
-        if (this.ball?.sprite?.body) {
-            bodies.set('ball', {
-                body: this.ball.sprite.body,
-                entityId: 'ball'
-            });
-        }
-
-        return {
-            sequence: this.currentShot?.sequence ?? null,
-            bodies: Object.fromEntries([...bodies.entries()].map(
-                ([id, { body }]) => [id, {
-                    x: Number(body.position.x.toFixed(6)),
-                    y: Number(body.position.y.toFixed(6)),
-                    angle: Number(body.angle.toFixed(6)),
-                    velocity_x: Number(body.velocity.x.toFixed(6)),
-                    velocity_y: Number(body.velocity.y.toFixed(6)),
-                    angular_velocity: Number(
-                        body.angularVelocity.toFixed(6)
-                    ),
-                    is_sleeping: body.isSleeping === true,
-                    position_prev_x: Number(
-                        (body.positionPrev?.x ?? body.position.x).toFixed(6)
-                    ),
-                    position_prev_y: Number(
-                        (body.positionPrev?.y ?? body.position.y).toFixed(6)
-                    ),
-                    angle_prev: Number(
-                        (body.anglePrev ?? body.angle).toFixed(6)
-                    ),
-                    constraint_impulse_x: Number(
-                        (body.constraintImpulse?.x ?? 0).toFixed(6)
-                    ),
-                    constraint_impulse_y: Number(
-                        (body.constraintImpulse?.y ?? 0).toFixed(6)
-                    ),
-                    constraint_impulse_angle: Number(
-                        (body.constraintImpulse?.angle ?? 0).toFixed(6)
-                    )
-                }]
-            ))
         };
     }
 
@@ -919,10 +866,10 @@ class BusTestController {
     onShotAction({ angle, power }) {
         if (this.shotUsed <= 0 || this.preparation?.active) return;
 
-        // Aiming can run several idle Matter ticks after preparation and
-        // rebuild warm contact pairs. The server shoots immediately after
-        // clearing that cache, so reset only solver history here. Ball
-        // velocity has already been assigned and must stay unchanged.
+        this.scene.matter.world.resume();
+
+        // The ball velocity is already assigned by the input controller.
+        // Clear only solver history before the first resumed physics tick.
         this.resetShotSolverState();
 
         const sequence = BusTestController.MAX_SHOT_COUNT -
@@ -935,11 +882,8 @@ class BusTestController {
             power,
             shot_type: 'normal',
             ability_activation_ms: null,
-            initial_world: null
+            bomb_diagnostic: null
         };
-        if (sequence === 1) {
-            this.currentShot.initial_world = this.getInitialWorldState();
-        }
         this.previousGoalBallState = this.goal?.getBallGoalState(
             this.ball?.sprite?.body
         ) || null;
@@ -957,7 +901,6 @@ class BusTestController {
         if (this.activateBoost()) {
             this.currentShot.shot_type = 'boost';
         }
-
         this.shotUsed = Math.max(0, this.shotUsed - 1);
         this.ui.setShootCount(this.shotUsed);
     }
@@ -1037,6 +980,7 @@ class BusTestController {
             'beforeupdate',
             this.beforePhysicsUpdateHandler
         );
+        this.scene.matter.world.resume();
         this.destructionWakeTicksRemaining = 0;
         this.completionRetryTimer?.remove(false);
         this.completionRetryTimer = null;

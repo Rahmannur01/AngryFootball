@@ -1,33 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-    compareClientWorld,
-    compareInitialClientWorld
-} from '../src/simulation/ClientWorldComparator.js';
-
-test('reports the largest initial position and angle differences', () => {
-    const result = compareInitialClientWorld({
-        clientWorld: {
-            bodies: {
-                first: { x: 3, y: 4, angle: Math.PI },
-                second: { x: 1, y: 0, angle: 0 }
-            }
-        },
-        serverState: {
-            bodies: [
-                { id: 'first', x: 0, y: 0, angle: 0 },
-                { id: 'second', x: 0, y: 0, angle: 0 }
-            ]
-        }
-    });
-
-    assert.equal(result.position_average_px, 3);
-    assert.equal(result.position_max_px, 5);
-    assert.equal(result.position_max_body, 'first');
-    assert.equal(result.angle_max_rad, Number(Math.PI.toFixed(6)));
-    assert.equal(result.angle_max_body, 'first');
-    assert.deepEqual(result.structure_errors, []);
-});
+import { CLIENT_WORLD_COMPARISON_RULES } from '../src/config.js';
+import { compareClientWorld } from
+    '../src/simulation/ClientWorldComparator.js';
 
 function entity(id, kind, destroyed = false) {
     return { id, kind, destroyed, hp: destroyed ? 0 : 1, max_hp: 2 };
@@ -164,6 +139,7 @@ test('reports count, position and structure violations', () => {
         destroyed: ['footballer:1', 'footballer:2'],
         position: { x: 250, y: 0 }
     });
+    world.sequence = 2;
     world.bodies.unknown = { x: 0, y: 0, angle: 0 };
     const result = compareClientWorld({
         clientWorld: world,
@@ -196,17 +172,21 @@ test('does not reject one outlier when the average stays within the limit', () =
 });
 
 test('rejects forged destruction beyond every configured allowance', () => {
+    const footballerWorld = clientWorld({
+        destroyed: ['footballer:1', 'footballer:2']
+    });
+    footballerWorld.sequence = 2;
     const forgedFootballers = compareClientWorld({
-        clientWorld: clientWorld({
-            destroyed: ['footballer:1', 'footballer:2']
-        }),
+        clientWorld: footballerWorld,
         initialState,
         serverState: initialState
     });
+    const objectWorld = clientWorld({
+        destroyed: ['object:1', 'object:2', 'object:3', 'object:4']
+    });
+    objectWorld.sequence = 2;
     const forgedObjects = compareClientWorld({
-        clientWorld: clientWorld({
-            destroyed: ['object:1', 'object:2', 'object:3', 'object:4']
-        }),
+        clientWorld: objectWorld,
         initialState,
         serverState: initialState
     });
@@ -223,6 +203,7 @@ test('rejects forged destruction beyond every configured allowance', () => {
 
 test('rejects forged structure and excessive average movement', () => {
     const world = clientWorld({ position: { x: 201, y: 0 } });
+    world.sequence = 2;
     world.entities['footballer:forged'] = { destroyed: true, hp: 0 };
     const result = compareClientWorld({
         clientWorld: world,
@@ -312,10 +293,64 @@ test('allows a larger single footballer HP difference on the first shot', () => 
     });
 
     assert.equal(firstShot.within_rules, true);
-    assert.equal(firstShot.limits.single_extra_footballer_damage, 1.25);
+    assert.equal(
+        firstShot.limits.single_extra_footballer_damage,
+        CLIENT_WORLD_COMPARISON_RULES
+            .maxFirstShotSingleExtraFootballerDamage
+    );
     assert.equal(laterShot.within_rules, false);
     assert.deepEqual(laterShot.reasons, [
         'single_footballer_hp_difference_exceeded'
     ]);
-    assert.equal(laterShot.limits.single_extra_footballer_damage, 0.85);
+    assert.equal(
+        laterShot.limits.single_extra_footballer_damage,
+        CLIENT_WORLD_COMPARISON_RULES.maxSingleExtraFootballerDamage
+    );
+});
+
+test('uses independently configurable limits for the first shot', () => {
+    const world = clientWorld({
+        destroyed: ['footballer:1', 'footballer:2'],
+        position: { x: 250, y: 0 }
+    });
+    const rules = {
+        maxClientExtraDestroyedObjects: 0,
+        maxClientExtraDefeatedFootballers: 0,
+        maxAverageExtraFootballerDamage: 0,
+        maxSingleExtraFootballerDamage: 0,
+        maxAveragePositionDifferencePx: 100,
+        maxFirstShotClientExtraDestroyedObjects: 3,
+        maxFirstShotClientExtraDefeatedFootballers: 2,
+        maxFirstShotAverageExtraFootballerDamage: 1,
+        maxFirstShotSingleExtraFootballerDamage: 1,
+        maxFirstShotAveragePositionDifferencePx: 300
+    };
+
+    const firstShot = compareClientWorld({
+        clientWorld: world,
+        initialState,
+        serverState: initialState,
+        rules
+    });
+    world.sequence = 2;
+    const laterShot = compareClientWorld({
+        clientWorld: world,
+        initialState,
+        serverState: initialState,
+        rules
+    });
+
+    assert.equal(firstShot.within_rules, true);
+    assert.deepEqual(firstShot.limits, {
+        extra_footballers: 2,
+        extra_objects: 3,
+        average_extra_footballer_damage: 1,
+        single_extra_footballer_damage: 1,
+        average_position_difference_px: 300
+    });
+    assert.equal(laterShot.within_rules, false);
+    assert.deepEqual(laterShot.reasons, [
+        'too_many_extra_footballers',
+        'position_difference_exceeded'
+    ]);
 });

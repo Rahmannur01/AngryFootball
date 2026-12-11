@@ -184,8 +184,9 @@ class AttackScene extends Phaser.Scene {
                 power: shot.power,
                 shot_type: shot.shot_type,
                 ability_activation_ms: shot.ability_activation_ms,
-                initial_world: shot.initial_world,
-                client_trace: shot.client_trace,
+                ...(shot.bomb_diagnostic
+                    ? { bomb_diagnostic: shot.bomb_diagnostic }
+                    : {}),
                 client_world: shot.client_world
             }
         );

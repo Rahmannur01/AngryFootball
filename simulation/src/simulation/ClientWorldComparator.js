@@ -27,80 +27,6 @@ function countDestroyed(entities, isDestroyed, predicate) {
     return count;
 }
 
-function angularDifference(left, right) {
-    return Math.abs(Math.atan2(
-        Math.sin(left - right),
-        Math.cos(left - right)
-    ));
-}
-
-export function compareInitialClientWorld({ clientWorld, serverState }) {
-    const clientBodies = clientWorld?.bodies ?? {};
-    const serverBodies = new Map(
-        (serverState?.bodies ?? []).map(body => [body.id, body])
-    );
-    const structureErrors = [];
-
-    for (const bodyId of Object.keys(clientBodies)) {
-        if (!serverBodies.has(bodyId)) {
-            structureErrors.push(`unknown_body:${bodyId}`);
-        }
-    }
-    for (const bodyId of serverBodies.keys()) {
-        if (!Object.hasOwn(clientBodies, bodyId)) {
-            structureErrors.push(`missing_body:${bodyId}`);
-        }
-    }
-
-    let compared = 0;
-    let totalPositionDifference = 0;
-    let maxPositionDifference = 0;
-    let maxPositionBody = null;
-    let totalAngleDifference = 0;
-    let maxAngleDifference = 0;
-    let maxAngleBody = null;
-
-    for (const [bodyId, clientBody] of Object.entries(clientBodies)) {
-        const serverBody = serverBodies.get(bodyId);
-        if (!serverBody) continue;
-
-        const positionDifference = Math.hypot(
-            clientBody.x - serverBody.x,
-            clientBody.y - serverBody.y
-        );
-        const angleDifference = angularDifference(
-            clientBody.angle,
-            serverBody.angle
-        );
-        compared += 1;
-        totalPositionDifference += positionDifference;
-        totalAngleDifference += angleDifference;
-        if (positionDifference > maxPositionDifference) {
-            maxPositionDifference = positionDifference;
-            maxPositionBody = bodyId;
-        }
-        if (angleDifference > maxAngleDifference) {
-            maxAngleDifference = angleDifference;
-            maxAngleBody = bodyId;
-        }
-    }
-
-    return {
-        compared,
-        position_average_px: Number((
-            compared > 0 ? totalPositionDifference / compared : 0
-        ).toFixed(3)),
-        position_max_px: Number(maxPositionDifference.toFixed(3)),
-        position_max_body: maxPositionBody,
-        angle_average_rad: Number((
-            compared > 0 ? totalAngleDifference / compared : 0
-        ).toFixed(6)),
-        angle_max_rad: Number(maxAngleDifference.toFixed(6)),
-        angle_max_body: maxAngleBody,
-        structure_errors: structureErrors
-    };
-}
-
 export function compareClientWorld({
     clientWorld,
     initialState,
@@ -195,6 +121,19 @@ export function compareClientWorld({
         clientFootballers - serverFootballers
     );
     const extraObjects = Math.max(0, clientObjects - serverObjects);
+    const isFirstShot = clientWorld?.sequence === 1;
+    const maxAllowedExtraFootballers = isFirstShot
+        ? rules.maxFirstShotClientExtraDefeatedFootballers
+        : rules.maxClientExtraDefeatedFootballers;
+    const maxAllowedExtraObjects = isFirstShot
+        ? rules.maxFirstShotClientExtraDestroyedObjects
+        : rules.maxClientExtraDestroyedObjects;
+    const maxAllowedAverageExtraFootballerDamage = isFirstShot
+        ? rules.maxFirstShotAverageExtraFootballerDamage
+        : rules.maxAverageExtraFootballerDamage;
+    const maxAllowedAveragePositionDifferencePx = isFirstShot
+        ? rules.maxFirstShotAveragePositionDifferencePx
+        : rules.maxAveragePositionDifferencePx;
 
     let comparedFootballerHealth = 0;
     let totalExtraFootballerDamage = 0;
@@ -226,10 +165,9 @@ export function compareClientWorld({
     const averageExtraFootballerDamage = comparedFootballerHealth > 0
         ? totalExtraFootballerDamage / comparedFootballerHealth
         : 0;
-    const maxAllowedSingleExtraFootballerDamage =
-        clientWorld?.sequence === 1
-            ? rules.maxFirstShotSingleExtraFootballerDamage
-            : rules.maxSingleExtraFootballerDamage;
+    const maxAllowedSingleExtraFootballerDamage = isFirstShot
+        ? rules.maxFirstShotSingleExtraFootballerDamage
+        : rules.maxSingleExtraFootballerDamage;
 
     let comparedPositions = 0;
     let totalPositionDifferencePx = 0;
@@ -257,15 +195,15 @@ export function compareClientWorld({
 
     const reasons = [];
     if (structureErrors.length > 0) reasons.push('invalid_structure');
-    if (extraFootballers > rules.maxClientExtraDefeatedFootballers) {
+    if (extraFootballers > maxAllowedExtraFootballers) {
         reasons.push('too_many_extra_footballers');
     }
-    if (extraObjects > rules.maxClientExtraDestroyedObjects) {
+    if (extraObjects > maxAllowedExtraObjects) {
         reasons.push('too_many_extra_objects');
     }
     if (
         averageExtraFootballerDamage >
-            rules.maxAverageExtraFootballerDamage
+            maxAllowedAverageExtraFootballerDamage
     ) {
         reasons.push('average_footballer_hp_difference_exceeded');
     }
@@ -277,7 +215,7 @@ export function compareClientWorld({
     }
     if (
         averagePositionDifferencePx >
-            rules.maxAveragePositionDifferencePx
+            maxAllowedAveragePositionDifferencePx
     ) {
         reasons.push('position_difference_exceeded');
     }
@@ -287,14 +225,14 @@ export function compareClientWorld({
         reasons,
         limits: {
             extra_footballers:
-                rules.maxClientExtraDefeatedFootballers,
-            extra_objects: rules.maxClientExtraDestroyedObjects,
+                maxAllowedExtraFootballers,
+            extra_objects: maxAllowedExtraObjects,
             average_extra_footballer_damage:
-                rules.maxAverageExtraFootballerDamage,
+                maxAllowedAverageExtraFootballerDamage,
             single_extra_footballer_damage:
                 maxAllowedSingleExtraFootballerDamage,
             average_position_difference_px:
-                rules.maxAveragePositionDifferencePx
+                maxAllowedAveragePositionDifferencePx
         },
         destruction: {
             client_footballers: clientFootballers,

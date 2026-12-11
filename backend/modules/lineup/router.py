@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.core.logging import logger
 from backend.database import DBSession
 from backend.modules.auth import schemas as auth_schemas
 from backend.modules.auth import service as auth_service
@@ -79,6 +80,16 @@ async def get_initial_lineup(
             )
         )
 
+    logger.info(
+        "Initial lineup loaded",
+        extra={
+            "event": "lineup.loaded",
+            "user_id": current_user.id,
+            "bus_id": user_bus.bus_id,
+            "player_count": len(players),
+            "lineup_ready": user_bus.is_lineup_ready,
+        },
+    )
     return lineup_schemas.InitialLineupResponse(
         bus_id=user_bus.bus_id,
         players=players,
@@ -117,6 +128,17 @@ async def get_lineup_summary(
         ) from error
 
     required_players = rules.MAX_LINEUP_SIZE
+    logger.info(
+        "Lineup summary loaded",
+        extra={
+            "event": "lineup.summary_loaded",
+            "user_id": current_user.id,
+            "bus_id": user_bus.bus_id,
+            "placed_player_count": placed_players,
+            "required_player_count": required_players,
+            "lineup_ready": user_bus.is_lineup_ready,
+        },
+    )
     return lineup_schemas.LineupSummaryResponse(
         bus_id=user_bus.bus_id,
         placed_players=placed_players,
@@ -154,6 +176,15 @@ async def get_bus(
             detail="Не удалось получить автобус пользователя.",
         ) from error
 
+    logger.info(
+        "User bus loaded",
+        extra={
+            "event": "lineup.bus_loaded",
+            "user_id": current_user.id,
+            "bus_id": user_bus.bus_id,
+            "lineup_ready": user_bus.is_lineup_ready,
+        },
+    )
     return lineup_schemas.UserBusResponse.model_validate(user_bus)
 
 
@@ -201,6 +232,16 @@ async def replace_lineup_slots(
             detail="Не удалось сохранить расстановку футболистов.",
         ) from error
 
+    logger.info(
+        "Lineup slots replaced",
+        extra={
+            "event": "lineup.slots_replaced",
+            "user_id": current_user.id,
+            "bus_id": user_bus.bus_id,
+            "player_count": len(footballers),
+            "lineup_ready": user_bus.is_lineup_ready,
+        },
+    )
     return lineup_schemas.LineupSlotsResponse(
         bus_id=user_bus.bus_id,
         is_ready=user_bus.is_lineup_ready,

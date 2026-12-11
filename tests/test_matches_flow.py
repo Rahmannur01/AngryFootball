@@ -74,8 +74,7 @@ class FakeShotSimulator:
         power: float,
         shot_type: MatchShotType = MatchShotType.NORMAL,
         ability_activation_ms: float | None = None,
-        initial_world: dict | None = None,
-        client_trace: dict | None = None,
+        bomb_diagnostic: dict | None = None,
         client_world: dict | None = None,
     ) -> simulation.SimulationShotResponse:
         self.calls.append({
@@ -85,8 +84,7 @@ class FakeShotSimulator:
             "power": power,
             "shot_type": shot_type,
             "ability_activation_ms": ability_activation_ms,
-            "initial_world": initial_world,
-            "client_trace": client_trace,
+            "bomb_diagnostic": bomb_diagnostic,
             "client_world": client_world,
         })
         return simulation.SimulationShotResponse(
@@ -390,12 +388,6 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             sequence=1,
             angle=-0.74,
             power=0.86,
-            client_trace={
-                "sequence": 1,
-                "preparation_ticks": 60,
-                "preparation_status": "settled",
-                "events": [],
-            },
             client_world=client_world(1),
         )
         with pytest.raises(service.MatchShotSequenceError):
@@ -479,12 +471,6 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
             },
         }
         assert simulator.calls[0]["source"]["type"] == "defense"
-        assert simulator.calls[0]["client_trace"] == {
-            "sequence": 1,
-            "preparation_ticks": 60,
-            "preparation_status": "settled",
-            "events": [],
-        }
         assert simulator.calls[0]["client_world"] == client_world(1)
 
         with pytest.raises(service.MatchAlreadyStartedError):

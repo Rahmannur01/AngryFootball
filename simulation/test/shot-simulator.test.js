@@ -54,40 +54,6 @@ test('keeps only compact client-world state in the resolved request', () => {
             'footballer:1:body': { x: 10, y: 20, angle: 0.25 }
         }
     };
-    request.initial_world = {
-        sequence: 1,
-        bodies: {
-            'footballer:1:body': {
-                ...structuredClone(
-                    request.client_world.bodies['footballer:1:body']
-                ),
-                velocity_x: 0,
-                velocity_y: 0,
-                angular_velocity: 0,
-                is_sleeping: true,
-                position_prev_x: 10,
-                position_prev_y: 20,
-                angle_prev: 0.25,
-                constraint_impulse_x: 0,
-                constraint_impulse_y: 0,
-                constraint_impulse_angle: 0
-            }
-        }
-    };
-    request.client_trace = {
-        sequence: 1,
-        preparation_ticks: 60,
-        preparation_status: 'settled',
-        events: [{
-            tick: 1,
-            entity_id: 'footballer:1',
-            source_id: 'ball',
-            impact_speed: 4,
-            damage: 0.24,
-            destroyed: false
-        }]
-    };
-
     const resolved = new ShotRequestResolver().resolve(request);
 
     assert.deepEqual(resolved.clientWorld, {
@@ -99,109 +65,6 @@ test('keeps only compact client-world state in the resolved request', () => {
             'footballer:1:body': { x: 10, y: 20, angle: 0.25 }
         }
     });
-    assert.deepEqual(resolved.initialClientWorld, request.initial_world);
-    assert.deepEqual(resolved.clientTrace, request.client_trace);
-});
-
-test('uses a close dynamic-only initial client world', () => {
-    const request = goalRequest();
-    request.initial_world = {
-        sequence: 1,
-        bodies: {
-            ball: {
-                x: 1,
-                y: 0,
-                angle: 0.05,
-                velocity_x: 10,
-                velocity_y: 0,
-                angular_velocity: 0.1,
-                is_sleeping: false,
-                position_prev_x: -9,
-                position_prev_y: 0,
-                angle_prev: -0.05,
-                constraint_impulse_x: 0,
-                constraint_impulse_y: 0,
-                constraint_impulse_angle: 0
-            }
-        }
-    };
-
-    const result = new SimulationService().simulateShot(request);
-
-    assert.equal(result.initial_world_source, 'client');
-    assert.equal(result.initial_world_comparison.position_max_px, 1);
-    assert.equal(result.initial_world_comparison.angle_max_rad, 0.05);
-});
-
-test('uses accepted client launch velocity without shooting twice', () => {
-    const request = goalRequest();
-    request.options.maxTicks = 1;
-    request.world.ball.physics.frictionAir = 0;
-    request.initial_world = {
-        sequence: 1,
-        bodies: {
-            ball: {
-                x: 0,
-                y: 0,
-                angle: 0,
-                velocity_x: 2,
-                velocity_y: 0,
-                angular_velocity: 0.02,
-                is_sleeping: false,
-                position_prev_x: -2,
-                position_prev_y: 0,
-                angle_prev: -0.02,
-                constraint_impulse_x: 0,
-                constraint_impulse_y: 0,
-                constraint_impulse_angle: 0
-            }
-        }
-    };
-
-    const result = new SimulationService().simulateShot(request);
-
-    assert.equal(result.initial_world_source, 'client');
-    assert.equal(result.state.bodies.ball.velocity.x, 2);
-    assert.equal(result.state.bodies.ball.angular_velocity, 0.02);
-    assert.equal(result.initial_applied_comparison.position_prev_max_px, 0);
-    assert.equal(result.initial_applied_comparison.angle_prev_max_rad, 0);
-    assert.equal(
-        result.initial_applied_comparison.constraint_impulse_position_max,
-        0
-    );
-    assert.equal(
-        result.initial_applied_comparison.constraint_impulse_angle_max,
-        0
-    );
-});
-
-test('rejects an initial client world outside the sync limits', () => {
-    const request = goalRequest();
-    request.initial_world = {
-        sequence: 1,
-        bodies: {
-            ball: {
-                x: 4,
-                y: 0,
-                angle: 0,
-                velocity_x: 10,
-                velocity_y: 0,
-                angular_velocity: 0.1,
-                is_sleeping: false,
-                position_prev_x: -6,
-                position_prev_y: 0,
-                angle_prev: -0.1,
-                constraint_impulse_x: 0,
-                constraint_impulse_y: 0,
-                constraint_impulse_angle: 0
-            }
-        }
-    };
-
-    const result = new SimulationService().simulateShot(request);
-
-    assert.equal(result.initial_world_source, 'server');
-    assert.equal(result.initial_world_comparison.position_max_px, 4);
 });
 
 test('selects the client or server world from comparison rules', () => {
@@ -620,6 +483,35 @@ test('replays boost and bomb shot abilities', () => {
     assert.ok(bomb.state.bodies.box.velocity.x > 0);
 });
 
+test('uses a nearby client bomb center but rejects a distant one', () => {
+    const makeRequest = (x) => {
+        const request = goalRequest();
+        request.world.goal = null;
+        request.shot.type = 'bomb';
+        request.shot.ability_activation_ms = 0;
+        request.options.maxTicks = 1;
+        request.bomb_diagnostic = {
+            tick: 1,
+            x,
+            y: 0
+        };
+        return request;
+    };
+
+    const service = new SimulationService();
+    const accepted = service.simulateShot(makeRequest(2));
+    const acceptedActivation = accepted.events.find(
+        event => event.type === 'ability_activated'
+    );
+    assert.equal(acceptedActivation.x, 2);
+
+    const rejected = service.simulateShot(makeRequest(6));
+    const rejectedActivation = rejected.events.find(
+        event => event.type === 'ability_activated'
+    );
+    assert.equal(rejectedActivation.x, 0);
+});
+
 test('activates a bomb on the requested physics tick', () => {
     const request = goalRequest();
     request.world.goal = null;
@@ -683,9 +575,8 @@ test('builds the first world from a defense and reuses its compact snapshot', ()
     assert.equal(first.sequence, 1);
     assert.equal(first.initial_result.goal_scored, false);
     assert.equal(first.initial_result.footballers_remaining, 11);
-    assert.ok(first.preparation.ticks > 0);
-    assert.ok(first.preparation.ticks <= 60);
-    assert.ok(['settled', 'max_ticks'].includes(first.preparation.status));
+    assert.equal(first.preparation.ticks, 60);
+    assert.equal(first.preparation.status, 'max_ticks');
     assert.ok(first.initial_result.objects_remaining > 0);
     assert.equal(first.world_snapshot.schema_version, 2);
     assert.equal(first.world_snapshot.sequence, 1);
@@ -712,8 +603,8 @@ test('builds the first world from a defense and reuses its compact snapshot', ()
 
     assert.equal(second.sequence, 2);
     assert.equal(second.initial_result, null);
-    assert.ok(second.preparation.ticks > 0);
-    assert.ok(second.preparation.ticks <= 60);
+    assert.equal(second.preparation.ticks, 60);
+    assert.equal(second.preparation.status, 'max_ticks');
     assert.equal(second.world_snapshot.sequence, 2);
     assert.equal(second.world_snapshot.schema_version, 2);
     assert.equal(second.world_snapshot.world, undefined);

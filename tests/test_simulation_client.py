@@ -28,39 +28,10 @@ def test_simulation_client_validates_successful_response() -> None:
                     "footballer:1:body": {"x": 10, "y": 20, "angle": 0},
                 },
             }
-            assert request_payload["initial_world"] == {
-                "sequence": 1,
-                "entities": {},
-                "bodies": {
-                    "ball": {
-                        "x": 350,
-                        "y": 900,
-                        "angle": 0,
-                        "velocity_x": 30,
-                        "velocity_y": -20,
-                        "angular_velocity": 0.38,
-                        "is_sleeping": False,
-                        "position_prev_x": 320,
-                        "position_prev_y": 920,
-                        "angle_prev": -0.38,
-                        "constraint_impulse_x": 0,
-                        "constraint_impulse_y": 0,
-                        "constraint_impulse_angle": 0,
-                    },
-                },
-            }
-            assert request_payload["client_trace"] == {
-                "sequence": 1,
-                "preparation_ticks": 60,
-                "preparation_status": "settled",
-                "events": [{
-                    "tick": 12,
-                    "entity_id": "footballer:1",
-                    "source_id": "ball",
-                    "impact_speed": 8.5,
-                    "damage": 0.51,
-                    "destroyed": False,
-                }],
+            assert request_payload["bomb_diagnostic"] == {
+                "tick": 45,
+                "x": 1285.25,
+                "y": 587.5,
             }
             payload = {
                 "sequence": 1,
@@ -100,39 +71,10 @@ def test_simulation_client_validates_successful_response() -> None:
                 power=0.86,
                 shot_type=MatchShotType.BOMB,
                 ability_activation_ms=750,
-                initial_world={
-                    "sequence": 1,
-                    "entities": {},
-                    "bodies": {
-                        "ball": {
-                            "x": 350,
-                            "y": 900,
-                            "angle": 0,
-                            "velocity_x": 30,
-                            "velocity_y": -20,
-                            "angular_velocity": 0.38,
-                            "is_sleeping": False,
-                            "position_prev_x": 320,
-                            "position_prev_y": 920,
-                            "angle_prev": -0.38,
-                            "constraint_impulse_x": 0,
-                            "constraint_impulse_y": 0,
-                            "constraint_impulse_angle": 0,
-                        },
-                    },
-                },
-                client_trace={
-                    "sequence": 1,
-                    "preparation_ticks": 60,
-                    "preparation_status": "settled",
-                    "events": [{
-                        "tick": 12,
-                        "entity_id": "footballer:1",
-                        "source_id": "ball",
-                        "impact_speed": 8.5,
-                        "damage": 0.51,
-                        "destroyed": False,
-                    }],
+                bomb_diagnostic={
+                    "tick": 45,
+                    "x": 1285.25,
+                    "y": 587.5,
                 },
                 client_world={
                     "sequence": 1,

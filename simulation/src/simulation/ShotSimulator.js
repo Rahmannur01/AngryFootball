@@ -5,13 +5,9 @@ import { GoalSystem } from './GoalSystem.js';
 import { PostHitSystem } from './PostHitSystem.js';
 import { ShotAbilitySystem } from './ShotAbilitySystem.js';
 import { StateSerializer } from './StateSerializer.js';
-import {
-    INITIAL_WORLD_SYNC_RULES,
-    PRE_SHOT_PREPARATION
-} from '../config.js';
+import { PRE_SHOT_PREPARATION } from '../config.js';
 import {
     compareClientWorld,
-    compareInitialClientWorld,
     createClientSnapshotState
 } from './ClientWorldComparator.js';
 
@@ -34,28 +30,6 @@ export class ShotSimulator {
             const preparation = request.defense
                 ? this.prepareShot(context, request.options)
                 : null;
-            const canonicalInitialComparisonState =
-                this.serializer.serializeComparison(context);
-            const initialWorldComparison = request.initialClientWorld
-                ? compareInitialClientWorld({
-                    clientWorld: request.initialClientWorld,
-                    serverState: canonicalInitialComparisonState
-                })
-                : null;
-            const useClientInitialWorld = initialWorldComparison !== null &&
-                initialWorldComparison.structure_errors.length === 0 &&
-                initialWorldComparison.position_max_px <=
-                    INITIAL_WORLD_SYNC_RULES.maxPositionDifferencePx &&
-                initialWorldComparison.angle_max_rad <=
-                    INITIAL_WORLD_SYNC_RULES.maxAngleDifferenceRad;
-            let appliedInitialComparison = null;
-            if (useClientInitialWorld) {
-                this.applyInitialWorld(context, request.initialClientWorld);
-                appliedInitialComparison = this.compareAppliedInitialWorld(
-                    context,
-                    request.initialClientWorld
-                );
-            }
             healthSystem = new HealthSystem(context, events);
             goalSystem = new GoalSystem(
                 context,
@@ -68,7 +42,8 @@ export class ShotSimulator {
                 healthSystem,
                 request.shot,
                 request.options.stepMs,
-                events
+                events,
+                request.clientBombDiagnostic
             );
             const requiredSettledTicks = Math.max(
                 1,
@@ -88,9 +63,7 @@ export class ShotSimulator {
             const initialComparisonState =
                 this.serializer.serializeComparison(context);
             healthSystem.beginShot();
-            if (!useClientInitialWorld) {
-                context.ball.shoot(request.shot.angle, request.shot.power);
-            }
+            context.ball.shoot(request.shot.angle, request.shot.power);
             abilitySystem.beginShot();
 
             for (let tick = 1; tick <= request.options.maxTicks; tick += 1) {
@@ -115,7 +88,6 @@ export class ShotSimulator {
                     settledTicks = 0;
                 }
             }
-
             const state = this.serializer.serialize(context);
             const comparisonState =
                 this.serializer.serializeComparison(context);
@@ -168,11 +140,6 @@ export class ShotSimulator {
                 };
             return {
                 sequence: request.sequence,
-                initial_world_source: useClientInitialWorld
-                    ? 'client'
-                    : 'server',
-                initial_world_comparison: initialWorldComparison,
-                initial_applied_comparison: appliedInitialComparison,
                 world_source: worldSource,
                 post_hit: postHitSystem.hit,
                 status,
@@ -209,29 +176,8 @@ export class ShotSimulator {
                 PRE_SHOT_PREPARATION.maxDurationMs / options.stepMs
             )
         );
-        const requiredSettledTicks = Math.max(
-            1,
-            Math.ceil(
-                PRE_SHOT_PREPARATION.settleDurationMs / options.stepMs
-            )
-        );
-        let settledTicks = 0;
-        let ticks = maxTicks;
-        let status = 'max_ticks';
-
         for (let tick = 1; tick <= maxTicks; tick += 1) {
             Engine.update(context.engine, options.stepMs);
-
-            if (this.isPreparationSettled(context, options)) {
-                settledTicks += 1;
-                if (settledTicks >= requiredSettledTicks) {
-                    ticks = tick;
-                    status = 'settled';
-                    break;
-                }
-            } else {
-                settledTicks = 0;
-            }
         }
 
         // Keep the canonical prepared state unchanged while the player aims.
@@ -239,110 +185,9 @@ export class ShotSimulator {
         this.sleepDynamicBodies(context);
 
         return {
-            status,
-            ticks,
-            simulated_ms: Number((ticks * options.stepMs).toFixed(3))
-        };
-    }
-
-    applyInitialWorld(context, initialWorld) {
-        for (const [bodyId, state] of Object.entries(initialWorld.bodies)) {
-            const body = bodyId === context.ball.id
-                ? context.ball.body
-                : context.bodiesByExternalId.get(bodyId);
-            if (!body) continue;
-
-            Body.setPosition(body, { x: state.x, y: state.y });
-            Body.setAngle(body, state.angle);
-            Body.setVelocity(body, {
-                x: state.velocity_x,
-                y: state.velocity_y
-            });
-            Body.setAngularVelocity(body, state.angular_velocity);
-            this.resetBodySolverState(body);
-            Sleeping.set(body.parent || body, state.is_sleeping);
-        }
-        Pairs.clear(context.engine.pairs);
-    }
-
-    compareAppliedInitialWorld(context, initialWorld) {
-        const structureErrors = [];
-        let positionPrevMax = 0;
-        let positionPrevMaxBody = null;
-        let anglePrevMax = 0;
-        let anglePrevMaxBody = null;
-        let constraintImpulsePositionMax = 0;
-        let constraintImpulsePositionMaxBody = null;
-        let constraintImpulseAngleMax = 0;
-        let constraintImpulseAngleMaxBody = null;
-
-        for (const [bodyId, expected] of Object.entries(initialWorld.bodies)) {
-            const body = bodyId === context.ball.id
-                ? context.ball.body
-                : context.bodiesByExternalId.get(bodyId);
-            if (!body) {
-                structureErrors.push(`missing:${bodyId}`);
-                continue;
-            }
-
-            const positionPrevDifference = Math.hypot(
-                (body.positionPrev?.x ?? body.position.x) -
-                    expected.position_prev_x,
-                (body.positionPrev?.y ?? body.position.y) -
-                    expected.position_prev_y
-            );
-            if (positionPrevDifference > positionPrevMax) {
-                positionPrevMax = positionPrevDifference;
-                positionPrevMaxBody = bodyId;
-            }
-
-            const anglePrevDifference = Math.abs(
-                (body.anglePrev ?? body.angle) - expected.angle_prev
-            );
-            if (anglePrevDifference > anglePrevMax) {
-                anglePrevMax = anglePrevDifference;
-                anglePrevMaxBody = bodyId;
-            }
-
-            const constraintImpulsePositionDifference = Math.hypot(
-                (body.constraintImpulse?.x ?? 0) -
-                    expected.constraint_impulse_x,
-                (body.constraintImpulse?.y ?? 0) -
-                    expected.constraint_impulse_y
-            );
-            if (
-                constraintImpulsePositionDifference >
-                constraintImpulsePositionMax
-            ) {
-                constraintImpulsePositionMax =
-                    constraintImpulsePositionDifference;
-                constraintImpulsePositionMaxBody = bodyId;
-            }
-
-            const constraintImpulseAngleDifference = Math.abs(
-                (body.constraintImpulse?.angle ?? 0) -
-                    expected.constraint_impulse_angle
-            );
-            if (constraintImpulseAngleDifference > constraintImpulseAngleMax) {
-                constraintImpulseAngleMax = constraintImpulseAngleDifference;
-                constraintImpulseAngleMaxBody = bodyId;
-            }
-        }
-
-        const round = value => Number(value.toFixed(9));
-        return {
-            position_prev_max_px: round(positionPrevMax),
-            position_prev_max_body: positionPrevMaxBody,
-            angle_prev_max_rad: round(anglePrevMax),
-            angle_prev_max_body: anglePrevMaxBody,
-            constraint_impulse_position_max: round(
-                constraintImpulsePositionMax
-            ),
-            constraint_impulse_position_max_body:
-                constraintImpulsePositionMaxBody,
-            constraint_impulse_angle_max: round(constraintImpulseAngleMax),
-            constraint_impulse_angle_max_body: constraintImpulseAngleMaxBody,
-            structure_errors: structureErrors
+            status: 'max_ticks',
+            ticks: maxTicks,
+            simulated_ms: Number((maxTicks * options.stepMs).toFixed(3))
         };
     }
 
@@ -362,24 +207,6 @@ export class ShotSimulator {
         }
         body.torque = 0;
         body.totalContacts = 0;
-    }
-
-    isPreparationSettled(context, options) {
-        for (const entity of context.entities.values()) {
-            for (const body of entity.bodies.values()) {
-                if (body.isStatic || body.isSensor || body.isSleeping) {
-                    continue;
-                }
-                if (
-                    body.speed > options.speedThreshold ||
-                    Math.abs(body.angularSpeed) >
-                        options.angularSpeedThreshold
-                ) {
-                    return false;
-                }
-            }
-        }
-        return true;
     }
 
     sleepDynamicBodies(context) {

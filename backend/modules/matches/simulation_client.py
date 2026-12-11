@@ -85,8 +85,7 @@ class ShotSimulator(Protocol):
         power: float,
         shot_type: MatchShotType = MatchShotType.NORMAL,
         ability_activation_ms: float | None = None,
-        initial_world: dict[str, Any] | None = None,
-        client_trace: dict[str, Any] | None = None,
+        bomb_diagnostic: dict[str, Any] | None = None,
         client_world: dict[str, Any] | None = None,
     ) -> SimulationShotResponse: ...
 
@@ -116,15 +115,12 @@ class SimulationClient:
         power: float,
         shot_type: MatchShotType = MatchShotType.NORMAL,
         ability_activation_ms: float | None = None,
-        initial_world: dict[str, Any] | None = None,
-        client_trace: dict[str, Any] | None = None,
+        bomb_diagnostic: dict[str, Any] | None = None,
         client_world: dict[str, Any] | None = None,
     ) -> SimulationShotResponse:
         payload = {
             "sequence": sequence,
             "source": source,
-            "initial_world": initial_world,
-            "client_trace": client_trace,
             "client_world": client_world,
             "shot": {
                 "angle": angle,
@@ -133,6 +129,8 @@ class SimulationClient:
                 "ability_activation_ms": ability_activation_ms,
             },
         }
+        if bomb_diagnostic is not None:
+            payload["bomb_diagnostic"] = bomb_diagnostic
         try:
             response = await self._client.post(
                 "/simulate/shot",
