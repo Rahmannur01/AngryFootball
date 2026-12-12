@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.core.config import settings
 from backend.core.logging import logger
 from backend.database import DBSession
 from backend.modules.achievements import repository, schemas, service
@@ -18,6 +19,19 @@ router = APIRouter(
     prefix="/api/achievements",
     tags=["Achievements"],
 )
+
+
+def _public_asset_url(path: str) -> str:
+    """Add the externally visible application prefix to local assets."""
+
+    root_path = settings.root_path.strip()
+    if not root_path or not path.startswith("/"):
+        return path
+
+    prefix = f"/{root_path.strip('/')}"
+    if path == prefix or path.startswith(f"{prefix}/"):
+        return path
+    return f"{prefix}{path}"
 
 
 @router.post(
@@ -69,9 +83,11 @@ async def check_achievements(
                 sort_order=state.achievement.sort_order,
                 unlocked=state.awarded_at is not None,
                 image=(
-                    state.achievement.unlocked_image
-                    if state.awarded_at is not None
-                    else state.achievement.locked_image
+                    _public_asset_url(
+                        state.achievement.unlocked_image
+                        if state.awarded_at is not None
+                        else state.achievement.locked_image
+                    )
                 ),
                 awarded_at=state.awarded_at,
             )

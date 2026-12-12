@@ -700,16 +700,12 @@
                         v-else
                         class="match-history-overview"
                         :class="`match-history-overview--${state.matchHistory.role}`"
-                        :aria-label="state.matchHistory.role === 'attack'
-                            ? 'Общая статистика атак'
-                            : 'Общая статистика защиты'"
+                        aria-label="Статистика последних 10 матчей"
                     >
                         <div class="match-history-overview__hero">
                             <div>
                                 <small>
-                                    {{ state.matchHistory.role === 'attack'
-                                        ? 'Проведено атак'
-                                        : 'Нападений на вас' }}
+                                    Последние 10 матчей
                                 </small>
                                 <strong>{{ matchHistorySummary.matches }}</strong>
                             </div>

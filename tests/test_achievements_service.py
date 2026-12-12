@@ -295,6 +295,7 @@ def test_check_route_returns_catalog_and_new_awards(monkeypatch) -> None:
 async def _test_check_route_returns_catalog_and_new_awards(
     monkeypatch,
 ) -> None:
+    monkeypatch.setattr(router.settings, "root_path", "/angryfootball")
     awarded_at = datetime.now(UTC)
     locked = _achievement(
         code="locked-achievement",
@@ -335,7 +336,31 @@ async def _test_check_route_returns_catalog_and_new_awards(
 
     assert response.newly_awarded_ids == [2]
     assert response.achievements[0].unlocked is False
-    assert response.achievements[0].image == "/locked-achievement-locked.webp"
+    assert response.achievements[0].image == (
+        "/angryfootball/locked-achievement-locked.webp"
+    )
     assert response.achievements[1].unlocked is True
-    assert response.achievements[1].image == "/unlocked-achievement.webp"
+    assert response.achievements[1].image == (
+        "/angryfootball/unlocked-achievement.webp"
+    )
     assert response.achievements[1].awarded_at == awarded_at
+
+
+def test_public_asset_url_handles_local_and_prefixed_paths(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(router.settings, "root_path", "")
+    assert router._public_asset_url("/static/achievement.webp") == (
+        "/static/achievement.webp"
+    )
+
+    monkeypatch.setattr(router.settings, "root_path", "/angryfootball/")
+    assert router._public_asset_url("/static/achievement.webp") == (
+        "/angryfootball/static/achievement.webp"
+    )
+    assert router._public_asset_url(
+        "/angryfootball/static/achievement.webp"
+    ) == "/angryfootball/static/achievement.webp"
+    assert router._public_asset_url(
+        "https://cdn.example/achievement.webp"
+    ) == "https://cdn.example/achievement.webp"
