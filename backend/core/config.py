@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,9 @@ class Settings(BaseSettings):
     registration_token_expire_minutes: int = 15
     simulation_service_url: str = "http://127.0.0.1:3000"
     simulation_timeout_seconds: float = 15.0
+    api_football_key: SecretStr = SecretStr("")
+    api_football_base_url: str = "https://v3.football.api-sports.io"
+    api_football_timeout_seconds: float = 20.0
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_DIR / ".env",

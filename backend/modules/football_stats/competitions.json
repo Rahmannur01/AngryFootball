@@ -1,0 +1,177 @@
+{
+  "provider": "api-football",
+  "verified_season": 2024,
+  "competitions": [
+    {
+      "code": "england_premier_league",
+      "api_football_id": 39,
+      "name": "Premier League",
+      "country": "England",
+      "kind": "league",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "england_fa_cup",
+      "api_football_id": 45,
+      "name": "FA Cup",
+      "country": "England",
+      "kind": "cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "england_league_cup",
+      "api_football_id": 48,
+      "name": "League Cup",
+      "country": "England",
+      "kind": "cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "england_community_shield",
+      "api_football_id": 528,
+      "name": "Community Shield",
+      "country": "England",
+      "kind": "super_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "germany_bundesliga",
+      "api_football_id": 78,
+      "name": "Bundesliga",
+      "country": "Germany",
+      "kind": "league",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "germany_dfb_pokal",
+      "api_football_id": 81,
+      "name": "DFB Pokal",
+      "country": "Germany",
+      "kind": "cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "germany_super_cup",
+      "api_football_id": 529,
+      "name": "Super Cup",
+      "country": "Germany",
+      "kind": "super_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "france_ligue_1",
+      "api_football_id": 61,
+      "name": "Ligue 1",
+      "country": "France",
+      "kind": "league",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "france_coupe_de_france",
+      "api_football_id": 66,
+      "name": "Coupe de France",
+      "country": "France",
+      "kind": "cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "france_trophee_des_champions",
+      "api_football_id": 526,
+      "name": "Trophée des Champions",
+      "country": "France",
+      "kind": "super_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "italy_serie_a",
+      "api_football_id": 135,
+      "name": "Serie A",
+      "country": "Italy",
+      "kind": "league",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "italy_coppa_italia",
+      "api_football_id": 137,
+      "name": "Coppa Italia",
+      "country": "Italy",
+      "kind": "cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "italy_super_cup",
+      "api_football_id": 547,
+      "name": "Super Cup",
+      "country": "Italy",
+      "kind": "super_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "spain_la_liga",
+      "api_football_id": 140,
+      "name": "La Liga",
+      "country": "Spain",
+      "kind": "league",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "spain_copa_del_rey",
+      "api_football_id": 143,
+      "name": "Copa del Rey",
+      "country": "Spain",
+      "kind": "cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "spain_super_cup",
+      "api_football_id": 556,
+      "name": "Super Cup",
+      "country": "Spain",
+      "kind": "super_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "uefa_champions_league",
+      "api_football_id": 2,
+      "name": "UEFA Champions League",
+      "country": "World",
+      "kind": "continental_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "uefa_europa_league",
+      "api_football_id": 3,
+      "name": "UEFA Europa League",
+      "country": "World",
+      "kind": "continental_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    },
+    {
+      "code": "uefa_conference_league",
+      "api_football_id": 848,
+      "name": "UEFA Europa Conference League",
+      "country": "World",
+      "kind": "continental_cup",
+      "is_active": true,
+      "fixture_player_statistics": true
+    }
+  ]
+}

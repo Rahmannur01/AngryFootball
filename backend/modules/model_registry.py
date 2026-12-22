@@ -10,6 +10,11 @@ from backend.modules.achievements.models import (
 )
 from backend.modules.auth.models import EmailVerificationChallenge, UserDB
 from backend.modules.catalog.models import Club, Footballer
+from backend.modules.football_stats.models import (
+    FootballerFixtureStatistic,
+    FootballStatisticsPeriod,
+    FootballStatisticsPeriodStatus,
+)
 from backend.modules.chests.models import ChestReward, UserChest
 from backend.modules.lineup.models import Bus, UserBus
 from backend.modules.matches.models import (
@@ -31,6 +36,9 @@ __all__ = (
     "Bus",
     "Club",
     "Footballer",
+    "FootballerFixtureStatistic",
+    "FootballStatisticsPeriod",
+    "FootballStatisticsPeriodStatus",
     "EmailVerificationChallenge",
     "Match",
     "MatchShot",
