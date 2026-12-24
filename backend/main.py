@@ -3,7 +3,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
@@ -22,6 +22,7 @@ from backend.modules.lineup.models import Bus
 from backend.modules.matches.router import router as matches_router
 from backend.modules.matches.simulation_client import simulation_client
 from backend.modules.team.router import router as team_router
+from backend.modules.football_stats.router import router as football_stats_router
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -107,6 +108,7 @@ app.include_router(chests_router)
 app.include_router(team_router)
 app.include_router(lineup_router)
 app.include_router(matches_router)
+app.include_router(football_stats_router)
 
 
 @app.get("/")
@@ -114,4 +116,15 @@ async def root():
     public_prefix = settings.root_path.rstrip("/")
     return RedirectResponse(
         url=f"{public_prefix}/static/frontend/index.html"
+    )
+
+
+@app.get(
+    "/admin/football-statistics",
+    response_class=FileResponse,
+    include_in_schema=False,
+)
+async def football_statistics_page() -> FileResponse:
+    return FileResponse(
+        PUBLIC_DIR / "frontend" / "football-statistics.html"
     )

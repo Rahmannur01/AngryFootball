@@ -12,6 +12,8 @@ from backend.modules.auth.models import EmailVerificationChallenge, UserDB
 from backend.modules.catalog.models import Club, Footballer
 from backend.modules.football_stats.models import (
     FootballerFixtureStatistic,
+    FootballStatisticsFixtureImport,
+    FootballStatisticsFixtureImportStatus,
     FootballStatisticsPeriod,
     FootballStatisticsPeriodStatus,
 )
@@ -37,6 +39,8 @@ __all__ = (
     "Club",
     "Footballer",
     "FootballerFixtureStatistic",
+    "FootballStatisticsFixtureImport",
+    "FootballStatisticsFixtureImportStatus",
     "FootballStatisticsPeriod",
     "FootballStatisticsPeriodStatus",
     "EmailVerificationChallenge",

@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,6 +27,16 @@ class FootballStatisticsPeriodStatus(StrEnum):
 
     LOADING = "loading"
     ACTIVE = "active"
+    FAILED = "failed"
+    COMPLETED = "completed"
+
+
+class FootballStatisticsFixtureImportStatus(StrEnum):
+    """Lifecycle state of one fixture statistics import."""
+
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
     FAILED = "failed"
 
 
@@ -64,6 +75,11 @@ class FootballStatisticsPeriod(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    fixture_imports: Mapped[list[FootballStatisticsFixtureImport]] = relationship(
+        back_populates="period",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -83,6 +99,77 @@ class FootballStatisticsPeriod(Base):
         Index(
             "ix_football_statistics_periods_status",
             "status",
+        ),
+    )
+
+
+class FootballStatisticsFixtureImport(Base):
+    """Tracks fetching and persistence of one fixture in an import period."""
+
+    __tablename__ = "football_statistics_fixture_imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_id: Mapped[int] = mapped_column(
+        ForeignKey("football_statistics_periods.id", ondelete="CASCADE"),
+    )
+    api_fixture_id: Mapped[int]
+    api_league_id: Mapped[int]
+    fixture_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[FootballStatisticsFixtureImportStatus] = mapped_column(
+        SQLAlchemyEnum(
+            FootballStatisticsFixtureImportStatus,
+            name="football_statistics_fixture_import_status",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=lambda enum_class: [
+                import_status.value for import_status in enum_class
+            ],
+        ),
+        default=FootballStatisticsFixtureImportStatus.PENDING,
+    )
+    attempts: Mapped[int] = mapped_column(default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+    period: Mapped[FootballStatisticsPeriod] = relationship(
+        back_populates="fixture_imports",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "period_id",
+            "api_fixture_id",
+            name="uq_football_statistics_fixture_imports_period_fixture",
+        ),
+        CheckConstraint(
+            "attempts >= 0",
+            name="ck_football_statistics_fixture_imports_attempts_nonnegative",
+        ),
+        Index(
+            "ix_football_statistics_fixture_imports_period_status",
+            "period_id",
+            "status",
+        ),
+        Index(
+            "ix_football_statistics_fixture_imports_league_date",
+            "api_league_id",
+            "fixture_date",
         ),
     )
 
@@ -122,7 +209,7 @@ class FootballerFixtureStatistic(Base):
 
     passes_total: Mapped[int | None]
     key_passes: Mapped[int | None]
-    pass_accuracy: Mapped[int | None]
+    passes_accurate: Mapped[int | None]
 
     tackles: Mapped[int | None]
     blocks: Mapped[int | None]
@@ -174,10 +261,6 @@ class FootballerFixtureStatistic(Base):
         CheckConstraint(
             "rating IS NULL OR rating BETWEEN 0 AND 10",
             name="ck_footballer_fixture_statistics_rating_range",
-        ),
-        CheckConstraint(
-            "pass_accuracy IS NULL OR pass_accuracy BETWEEN 0 AND 100",
-            name="ck_footballer_fixture_statistics_pass_accuracy_range",
         ),
         Index(
             "ix_footballer_fixture_statistics_period_footballer",
