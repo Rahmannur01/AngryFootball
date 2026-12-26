@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import backend.modules.model_registry  # noqa: F401
 from backend.database import Base
 from backend.modules.achievements.models import UserAchievementCheckState
-from backend.modules.auth.models import UserDB
+from backend.modules.auth.models import UserDB, UserStatus
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import Bus, UserBus
 from backend.modules.matches import repository, rules, schemas, service
@@ -274,9 +274,9 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
     session = AsyncSessionAdapter(sync_session)
 
     try:
-        attacker = UserDB(username="attacker", disabled=False)
-        defender = UserDB(username="defender", disabled=False)
-        stranger = UserDB(username="stranger", disabled=False)
+        attacker = UserDB(username="attacker", status=UserStatus.ACTIVE)
+        defender = UserDB(username="defender", status=UserStatus.ACTIVE)
+        stranger = UserDB(username="stranger", status=UserStatus.ACTIVE)
         bus = Bus(code="test_bus", name="Тестовый автобус")
         session.add_all([attacker, defender, stranger, bus])
         await session.flush()
@@ -325,11 +325,11 @@ async def _test_match_freezes_complete_lineup_and_checks_owner() -> None:
         attacker_bus.is_lineup_ready = True
         await session.commit()
 
-        defender.disabled = True
+        defender.status = UserStatus.BLOCKED
         await session.commit()
         with pytest.raises(service.OpponentNotFoundError):
             await service.search_match(session, attacker.id)
-        defender.disabled = False
+        defender.status = UserStatus.ACTIVE
         await session.commit()
 
         created = await service.search_match(session, attacker.id)

@@ -2,7 +2,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.modules.auth.models import EmailVerificationChallenge, UserDB
+from backend.modules.auth.models import (
+    EmailVerificationChallenge,
+    UserDB,
+    UserRole,
+    UserStatus,
+)
 
 
 async def get_user_by_id(
@@ -85,7 +90,8 @@ async def add_new_user(
         email=email,
         hashed_password=hashed_password,
         avatar_url=avatar_url,
-        disabled=False,
+        status=UserStatus.ACTIVE,
+        role=UserRole.USER,
     )
 
     try:

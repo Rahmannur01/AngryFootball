@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 import backend.modules.model_registry  # noqa: F401
 from backend.database import Base
-from backend.modules.auth.models import UserDB
+from backend.modules.auth.models import UserDB, UserStatus
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup import repository, schemas
 from backend.modules.lineup.models import Bus, UserBus
@@ -67,7 +67,7 @@ async def _test_bus_and_lineup_are_saved_atomically() -> None:
     session = AsyncSessionAdapter(sync_session)
 
     try:
-        user = UserDB(username="lineup-user", disabled=False)
+        user = UserDB(username="lineup-user", status=UserStatus.ACTIVE)
         first_bus = Bus(code="lineup_bus_1", name="Автобус 1")
         second_bus = Bus(code="lineup_bus_2", name="Автобус 2")
         session.add_all([user, first_bus, second_bus])

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Админ-панель — Статистика</title>
+    <link rel="stylesheet" href="/static/frontend/admin/src/admin.css">
+    <link rel="stylesheet" href="/static/frontend/admin/src/football-statistics.css">
+</head>
+<body>
+    <header class="admin-topbar">
+        <a class="admin-brand" href="/admin/users">Админ-панель</a>
+        <nav class="admin-tabs" aria-label="Разделы админ-панели">
+            <a href="/admin/users">Пользователи</a>
+            <a class="active" href="/admin/football-statistics" aria-current="page">Статистика</a>
+        </nav>
+    </header>
+
+    <main class="page">
+        <header class="page-header">
+            <h1>Статистика футболистов</h1>
+            <p>Загрузка матчей и статистики по периодам</p>
+        </header>
+
+        <section class="panel">
+            <h2>Рабочий период</h2>
+            <form id="period-lookup-form" class="form-row">
+                <label>
+                    ID периода
+                    <input id="period-id" type="number" min="1" required>
+                </label>
+                <button type="submit">Загрузить период</button>
+            </form>
+
+            <dl id="period-summary" class="period-summary" hidden>
+                <div><dt>ID</dt><dd id="summary-id">—</dd></div>
+                <div><dt>Сезон</dt><dd id="summary-season">—</dd></div>
+                <div><dt>Даты</dt><dd id="summary-dates">—</dd></div>
+                <div><dt>Статус</dt><dd id="summary-status">—</dd></div>
+            </dl>
+            <p class="result" data-result="lookup" aria-live="polite"></p>
+        </section>
+
+        <section class="panel">
+            <h2>Создать период</h2>
+            <form id="period-form" class="form-grid">
+                <label>
+                    Сезон
+                    <input id="season" type="number" min="2000" max="2100" value="2024" required>
+                </label>
+                <label>
+                    Начало
+                    <input id="start-date" type="date" required>
+                </label>
+                <label>
+                    Конец
+                    <input id="end-date" type="date" required>
+                </label>
+                <button type="submit">Создать период</button>
+            </form>
+            <p class="result" data-result="period" aria-live="polite"></p>
+        </section>
+
+        <section id="progress-section" class="panel" hidden>
+            <div class="section-heading">
+                <h2>Прогресс загрузки</h2>
+                <button id="refresh-button" class="secondary" type="button">Обновить</button>
+            </div>
+
+            <div class="progress-summary">
+                <div><span>Всего матчей</span><strong id="progress-total">0</strong></div>
+                <div><span>Ожидают</span><strong id="progress-pending">0</strong></div>
+                <div><span>Завершены</span><strong id="progress-completed">0</strong></div>
+            </div>
+            <progress id="progress-bar" value="0" max="1">0%</progress>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Турнир</th>
+                            <th>ID</th>
+                            <th>Всего</th>
+                            <th>Ожидают</th>
+                            <th>Завершены</th>
+                        </tr>
+                    </thead>
+                    <tbody id="progress-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>Загрузка данных</h2>
+            <form id="import-form" class="form-grid import-form">
+                <label>
+                    Турнир
+                    <input id="league-id" type="number" min="1" list="competitions" placeholder="Например, 39" required>
+                </label>
+                <label>
+                    Матчей за запуск
+                    <input id="fixtures-limit" type="number" min="1" value="10" required>
+                </label>
+                <div class="button-group">
+                    <button type="submit" data-action="fixtures">Сохранить матчи</button>
+                    <button type="submit" data-action="statistics">Загрузить статистику</button>
+                </div>
+            </form>
+            <p class="result" data-result="import" aria-live="polite"></p>
+        </section>
+
+        <section class="panel">
+            <h2>Активация периода</h2>
+            <button id="activate-button" type="button" disabled>Активировать период</button>
+            <p class="result" data-result="activation" aria-live="polite"></p>
+        </section>
+
+        <details id="json-output" class="json-output" hidden>
+            <summary>JSON ответа</summary>
+            <pre id="json-content"></pre>
+        </details>
+
+        <datalist id="competitions"></datalist>
+    </main>
+
+    <script src="/static/frontend/admin/src/football-statistics.js"></script>
+</body>
+</html>

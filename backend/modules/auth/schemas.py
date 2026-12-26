@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from backend.modules.auth.models import UserRole, UserStatus
 from backend.modules.auth.validators import (
     normalize_email,
     normalize_username,
@@ -32,7 +33,8 @@ class User(BaseModel):
     id: int
     username: str
     email: str | None = None
-    disabled: bool | None = None
+    status: UserStatus
+    role: UserRole
     avatar_url: str | None = None
     created_date: datetime
 

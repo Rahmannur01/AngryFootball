@@ -449,6 +449,21 @@
                                 <div class="roster-player__info">
                                     <strong>{{ player.name }}</strong>
                                     <span>{{ player.position }} · № {{ player.number }}</span>
+                                    <dl
+                                        v-if="player.hasStatistics && player.statistics.length"
+                                        class="roster-player__statistics"
+                                    >
+                                        <div
+                                            v-for="statistic in player.statistics"
+                                            :key="statistic.key"
+                                        >
+                                            <dt>{{ statistic.label }}</dt>
+                                            <dd>{{ statistic.value }}</dd>
+                                        </div>
+                                    </dl>
+                                    <span v-else class="roster-player__statistics-empty">
+                                        Статистика пока недоступна
+                                    </span>
                                 </div>
                             </article>
                         </div>

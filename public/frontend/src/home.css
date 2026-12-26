@@ -1202,6 +1202,46 @@ h2 {
     font-weight: 750;
 }
 
+.roster-player__statistics {
+    display: grid;
+    margin: 3px 0 0;
+    grid-template-columns: 1fr;
+    gap: 0;
+}
+
+.roster-player__statistics > div {
+    display: flex;
+    min-width: 0;
+    padding: 4px 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+}
+
+.roster-player__statistics > div:last-child {
+    border-bottom: 0;
+}
+
+.roster-player__statistics dt {
+    color: var(--muted);
+    font-size: 0.58rem;
+    font-weight: 750;
+    line-height: 1.2;
+}
+
+.roster-player__statistics dd {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.72rem;
+    font-weight: 900;
+}
+
+.roster-player__info .roster-player__statistics-empty {
+    margin-top: 3px;
+    font-size: 0.56rem;
+}
+
 .roster-group__empty {
     margin: 0;
 }

@@ -15,7 +15,7 @@ from sqlalchemy.orm import aliased
 
 from backend.core.logging import logger
 from backend.modules.achievements.models import UserAchievementCheckState
-from backend.modules.auth.models import UserDB
+from backend.modules.auth.models import UserDB, UserStatus
 from backend.modules.catalog.models import Footballer
 from backend.modules.lineup.models import UserBus
 from backend.modules.matches import rules
@@ -271,7 +271,7 @@ async def find_defense_candidates(
         )
         .where(
             UserDB.id != attacker_id,
-            UserDB.disabled.is_(False),
+            UserDB.status == UserStatus.ACTIVE,
             UserBus.is_lineup_ready.is_(True),
         )
     )

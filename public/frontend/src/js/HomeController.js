@@ -33,6 +33,28 @@ const ROSTER_GROUPS = [
     { key: 'Midfielder', title: 'Полузащитники', short: 'ПЗ' },
     { key: 'Attacker', title: 'Нападающие', short: 'НАП' }
 ];
+const POSITION_STATISTICS = {
+    Goalkeeper: [
+        { key: 'saves', label: 'Сейвы' },
+        { key: 'goals_conceded', label: 'Пропущено' },
+        { key: 'average_rating', label: 'Ср. рейтинг', rating: true }
+    ],
+    Defender: [
+        { key: 'tackles', label: 'Отборы' },
+        { key: 'interceptions', label: 'Перехваты' },
+        { key: 'duels_won', label: 'Единоборства' }
+    ],
+    Midfielder: [
+        { key: 'interceptions', label: 'Перехваты' },
+        { key: 'key_passes', label: 'Ключ. передачи' },
+        { key: 'dribbles_successful', label: 'Усп. обводки' }
+    ],
+    Attacker: [
+        { key: 'shots_on_target', label: 'Удары в створ' },
+        { key: 'goals', label: 'Голы' },
+        { key: 'assists', label: 'Голевые передачи' }
+    ]
+};
 
 export class HomeController {
     constructor({
@@ -767,6 +789,8 @@ export class HomeController {
             characterTypeId,
             footballer.position
         );
+        const hasStatistics = footballer.statistics !== null
+            && typeof footballer.statistics === 'object';
 
         return {
             id: footballer.id,
@@ -778,8 +802,39 @@ export class HomeController {
             number: footballer.number ?? '—',
             portrait,
             imageFailed: false,
-            initials: this.createInitials(name)
+            initials: this.createInitials(name),
+            hasStatistics,
+            statistics: hasStatistics
+                ? this.normalizeFootballerStatistics(
+                    footballer.position,
+                    footballer.statistics
+                )
+                : []
         };
+    }
+
+    normalizeFootballerStatistics(position, statistics) {
+        const fields = [
+            { key: 'matches', label: 'Матчи' },
+            { key: 'minutes', label: 'Минуты' },
+            ...(POSITION_STATISTICS[position] || [])
+        ];
+
+        return fields.map((field) => {
+            const value = statistics[field.key];
+            const normalizedValue = typeof value === 'number'
+                && Number.isFinite(value)
+                ? field.rating
+                    ? value.toFixed(1)
+                    : value
+                : '—';
+
+            return {
+                key: field.key,
+                label: field.label,
+                value: normalizedValue
+            };
+        });
     }
 
     createInitials(name) {

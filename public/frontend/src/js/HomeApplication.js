@@ -25,7 +25,9 @@ export class HomeApplication {
             }),
             authApi: new AuthApi({ baseUrl: `${basePath}/api/auth` }),
             chestsApi: new ChestsApi({ baseUrl: `${basePath}/api/chests` }),
-            teamApi: new TeamApi({ baseUrl: `${basePath}/api/team` }),
+            teamApi: new TeamApi({
+                baseUrl: `${basePath}/api/footballstatistics`
+            }),
             lineupApi: new LineupApi({ baseUrl: `${basePath}/api/lineup` }),
             matchesApi: new MatchesApi({
                 baseUrl: `${basePath}/api/matches`

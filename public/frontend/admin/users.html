@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Админ-панель — Пользователи</title>
+    <link rel="stylesheet" href="/static/frontend/admin/src/admin.css">
+    <link rel="stylesheet" href="/static/frontend/admin/src/users.css">
+</head>
+<body>
+    <header class="admin-topbar">
+        <a class="admin-brand" href="/admin/users">Админ-панель</a>
+        <nav class="admin-tabs" aria-label="Разделы админ-панели">
+            <a class="active" href="/admin/users" aria-current="page">Пользователи</a>
+            <a href="/admin/football-statistics">Статистика</a>
+        </nav>
+    </header>
+
+    <main class="admin-page">
+        <header class="admin-page-heading">
+            <div>
+                <h1>Пользователи</h1>
+                <p>Управление профилями, статусами и ролями пользователей</p>
+            </div>
+            <button id="refresh-users" class="secondary-button" type="button">
+                Обновить
+            </button>
+        </header>
+
+        <p id="page-notice" class="page-notice" role="status" aria-live="polite" hidden></p>
+
+        <section class="users-panel" aria-labelledby="users-heading">
+            <div class="users-panel-heading">
+                <div>
+                    <h2 id="users-heading">Список пользователей</h2>
+                    <p id="users-range">Данные ещё не загружены</p>
+                </div>
+            </div>
+
+            <div id="users-initial" class="users-state">
+                <span class="users-state-icon" aria-hidden="true">👥</span>
+                <h3>Загрузить пользователей</h3>
+                <p>Список будет запрошен только после нажатия кнопки.</p>
+                <button id="load-users" type="button">Загрузить пользователей</button>
+            </div>
+
+            <div id="users-loading" class="users-state" hidden>
+                <span class="spinner" aria-hidden="true"></span>
+                <p>Загружаем пользователей...</p>
+            </div>
+
+            <div id="users-empty" class="users-state" hidden>
+                <span class="users-state-icon" aria-hidden="true">👥</span>
+                <h3>Пользователей пока нет</h3>
+                <p>Когда пользователи появятся, ими можно будет управлять здесь.</p>
+            </div>
+
+            <div id="users-error" class="users-state" hidden>
+                <span class="users-state-icon error-icon" aria-hidden="true">!</span>
+                <h3>Не удалось загрузить пользователей</h3>
+                <p id="users-error-message"></p>
+                <div class="state-actions">
+                    <button id="retry-users" type="button">Повторить</button>
+                    <a id="login-link" class="button-link" href="/static/frontend/index.html" hidden>
+                        Перейти ко входу
+                    </a>
+                </div>
+            </div>
+
+            <div id="users-content" hidden>
+                <div class="users-table-wrapper">
+                    <table class="users-table">
+                        <thead>
+                            <tr>
+                                <th>Пользователь</th>
+                                <th>Контакты</th>
+                                <th>Статус</th>
+                                <th>Роль</th>
+                                <th>Регистрация</th>
+                                <th><span class="visually-hidden">Действия</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-body"></tbody>
+                    </table>
+                </div>
+
+                <nav class="pagination" aria-label="Страницы пользователей">
+                    <button id="previous-page" class="secondary-button" type="button">
+                        Назад
+                    </button>
+                    <span id="page-number">Страница 1</span>
+                    <button id="next-page" class="secondary-button" type="button">
+                        Далее
+                    </button>
+                </nav>
+            </div>
+        </section>
+    </main>
+
+    <dialog id="user-dialog" class="user-dialog">
+        <form id="user-form" class="user-form">
+            <div class="dialog-heading">
+                <div>
+                    <p class="dialog-eyebrow">Редактирование пользователя</p>
+                    <h2 id="dialog-title">Пользователь</h2>
+                </div>
+                <button id="close-dialog" class="icon-button" type="button" aria-label="Закрыть">×</button>
+            </div>
+
+            <input id="user-id" type="hidden">
+
+            <div class="form-grid">
+                <label>
+                    Никнейм
+                    <input id="username" name="username" type="text" minlength="3" maxlength="50" required>
+                </label>
+                <label>
+                    Email
+                    <input id="email" name="email" type="email" maxlength="254" placeholder="Не указан">
+                </label>
+                <label>
+                    Статус
+                    <select id="status" name="status" required>
+                        <option value="active">Активен</option>
+                        <option value="blocked">Заблокирован</option>
+                    </select>
+                </label>
+                <label>
+                    Роль
+                    <select id="role" name="role" required>
+                        <option value="user">Пользователь</option>
+                        <option value="admin">Администратор</option>
+                    </select>
+                </label>
+                <label class="full-width">
+                    URL аватара
+                    <input id="avatar-url" name="avatar_url" type="text" maxlength="500" placeholder="Не указан">
+                </label>
+            </div>
+
+            <p id="form-error" class="form-error" role="alert" hidden></p>
+
+            <div class="dialog-actions">
+                <button id="cancel-edit" class="secondary-button" type="button">Отмена</button>
+                <button id="save-user" type="submit">Сохранить</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="/static/frontend/admin/src/users.js"></script>
+</body>
+</html>

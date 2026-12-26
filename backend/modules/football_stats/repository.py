@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
+
+from decimal import Decimal
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -39,6 +42,35 @@ class InvalidFixtureImportsError(FootballStatisticsRepositoryError):
 
 class InvalidFixtureStatisticsError(FootballStatisticsRepositoryError):
     """Raised when fixture player statistics data is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class FootballStatisticsLeagueProgress:
+    league_id: int
+    total: int
+    pending: int
+    completed: int
+
+@dataclass(frozen=True, slots=True)
+class FootballerStatisticsSummary:
+    footballer_id: int
+    matches: int
+    minutes: int
+    average_rating: Decimal | None
+
+    saves: int
+    goals_conceded: int
+
+    tackles: int
+    interceptions: int
+    duels_won: int
+
+    key_passes: int
+    dribbles_successful: int
+
+    shots_on_target: int
+    goals: int
+    assists: int
 
 
 async def get_or_create_football_statistics_period(
@@ -116,6 +148,97 @@ async def get_or_create_football_statistics_period(
         ) from error
 
     return period
+
+
+async def get_football_statistics_period(
+    db: AsyncSession,
+    *,
+    period_id: int,
+) -> FootballStatisticsPeriod:
+    """Return a statistics period regardless of its status."""
+
+    if (
+        isinstance(period_id, bool)
+        or not isinstance(period_id, int)
+        or period_id <= 0
+    ):
+        raise InvalidFootballStatisticsPeriodError(
+            "period_id должен быть положительным целым числом"
+        )
+
+    try:
+        result = await db.execute(
+            select(FootballStatisticsPeriod).where(
+                FootballStatisticsPeriod.id == period_id
+            )
+        )
+        period = result.scalar_one_or_none()
+        await db.commit()
+    except SQLAlchemyError as error:
+        await db.rollback()
+        raise FootballStatisticsPeriodWriteError(
+            "Не удалось получить период футбольной статистики"
+        ) from error
+
+    if period is None:
+        raise InvalidFootballStatisticsPeriodError(
+            "Период футбольной статистики не найден"
+        )
+
+    return period
+
+
+async def get_football_statistics_period_progress(
+    db: AsyncSession,
+    *,
+    period_id: int,
+) -> list[FootballStatisticsLeagueProgress]:
+    """Return fixture import counts grouped by league."""
+
+    if (
+        isinstance(period_id, bool)
+        or not isinstance(period_id, int)
+        or period_id <= 0
+    ):
+        raise InvalidFootballStatisticsPeriodError(
+            "period_id должен быть положительным целым числом"
+        )
+
+    try:
+        result = await db.execute(
+            select(
+                FootballStatisticsFixtureImport.api_league_id,
+                func.count(FootballStatisticsFixtureImport.id),
+                func.count(FootballStatisticsFixtureImport.id).filter(
+                    FootballStatisticsFixtureImport.status
+                    == FootballStatisticsFixtureImportStatus.PENDING
+                ),
+                func.count(FootballStatisticsFixtureImport.id).filter(
+                    FootballStatisticsFixtureImport.status
+                    == FootballStatisticsFixtureImportStatus.COMPLETED
+                ),
+            )
+            .where(FootballStatisticsFixtureImport.period_id == period_id)
+            .group_by(FootballStatisticsFixtureImport.api_league_id)
+            .order_by(FootballStatisticsFixtureImport.api_league_id)
+        )
+        progress = [
+            FootballStatisticsLeagueProgress(
+                league_id=league_id,
+                total=total,
+                pending=pending,
+                completed=completed,
+            )
+            for league_id, total, pending, completed in result.all()
+        ]
+        await db.commit()
+    except SQLAlchemyError as error:
+        await db.rollback()
+        raise FootballStatisticsRepositoryError(
+            "Не удалось получить прогресс периода футбольной статистики"
+        ) from error
+
+    return progress
 
 
 async def get_loading_football_statistics_period(
@@ -559,3 +682,131 @@ async def create_footballer_fixture_statistics(
         ) from error
 
     return fixture_statistics
+
+
+async def get_footballers_statistics(
+    db:AsyncSession,
+    *,
+    footballer_ids: Sequence[int]
+) -> dict[int, FootballerStatisticsSummary]:
+
+    footballers_statistics = {}
+
+    if len(footballer_ids) == 0:
+        return {}
+
+    if any(
+        isinstance(footballer_id, bool)
+        or not isinstance(footballer_id, int)
+        or footballer_id <= 0
+        for footballer_id in footballer_ids
+    ):
+        raise InvalidFixtureStatisticsError(
+            "Каждый footballer_id должен быть положительным целым числом"
+        )
+
+    if (
+        isinstance(footballer_ids, (str, bytes))
+        or not isinstance(footballer_ids, Sequence)
+        ):
+        raise InvalidFixtureStatisticsError(
+            "footballer_ids должен быть последовательностью"
+        )
+    
+    statement = select(
+            FootballerFixtureStatistic.footballer_id,
+            func.count(FootballerFixtureStatistic.id).label("matches"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.minutes),
+                0,
+            ).label("minutes"),
+            func.avg(
+                FootballerFixtureStatistic.rating
+            ).label("average_rating"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.saves),
+                0,
+            ).label("saves"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.goals_conceded),
+                0,
+            ).label("goals_conceded"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.tackles),
+                0,
+            ).label("tackles"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.interceptions),
+                0,
+            ).label("interceptions"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.duels_won),
+                0,
+            ).label("duels_won"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.key_passes),
+                0,
+            ).label("key_passes"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.dribbles_successful),
+                0,
+            ).label("dribbles_successful"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.shots_on_target),
+                0,
+            ).label("shots_on_target"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.goals),
+                0,
+            ).label("goals"),
+            func.coalesce(
+                func.sum(FootballerFixtureStatistic.assists),
+                0,
+            ).label("assists"),
+        ).join(
+            FootballStatisticsPeriod,
+            FootballStatisticsPeriod.id
+            == FootballerFixtureStatistic.period_id,
+        ).where(
+            FootballerFixtureStatistic.footballer_id.in_(footballer_ids),
+            FootballStatisticsPeriod.status
+            == FootballStatisticsPeriodStatus.ACTIVE,
+        ).group_by(FootballerFixtureStatistic.footballer_id)
+
+    try:
+        result = await db.execute(statement)
+        rows = result.mappings().all()
+    except SQLAlchemyError as error:
+        await db.rollback()
+        raise InvalidFixtureStatisticsError("Не удалось получить статистику по игрокам") from error
+
+    return {
+        row["footballer_id"]: FootballerStatisticsSummary(
+            footballer_id=row["footballer_id"],
+            matches=row["matches"],
+            minutes=row["minutes"],
+            average_rating=row["average_rating"],
+            saves=row["saves"],
+            goals_conceded=row["goals_conceded"],
+            tackles=row["tackles"],
+            interceptions=row["interceptions"],
+            duels_won=row["duels_won"],
+            key_passes=row["key_passes"],
+            dribbles_successful=row["dribbles_successful"],
+            shots_on_target=row["shots_on_target"],
+            goals=row["goals"],
+            assists=row["assists"],
+        )
+        for row in rows
+    }
+
+async def get_footballer_statistics(
+    db: AsyncSession,
+    *,
+    footballer_id: int,
+) -> FootballerStatisticsSummary | None:
+    statistics = await get_footballers_statistics(
+        db,
+        footballer_ids=[footballer_id],
+    )
+    return statistics.get(footballer_id)

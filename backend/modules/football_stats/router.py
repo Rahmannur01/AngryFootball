@@ -6,13 +6,22 @@ from fastapi import APIRouter, Depends, HTTPException, Path, status
 from backend.database import DBSession
 from backend.modules.auth import schemas as auth_schemas
 from backend.modules.auth import service as auth_service
+from backend.modules.catalog import schemas as catalog_schemas
 
 from backend.modules.football_stats import api_client as football_stats_api_client
 from backend.modules.football_stats import repository as football_stats_repo
 from backend.modules.football_stats import schemas as football_stats_schemas
 from backend.modules.football_stats import service as football_stats_service
 
+from backend.modules.team import repository as team_repo
+from backend.modules.team import service as team_service
+
 FIXTURE_STATISTICS_REQUEST_DELAY_SECONDS = 7.0
+
+CurrentAdmin = Annotated[
+    auth_schemas.User,
+    Depends(auth_service.get_current_admin_user),
+]
 
 CurrentUser = Annotated[
     auth_schemas.User,
@@ -32,7 +41,7 @@ router = APIRouter(
 async def create_period(
     db: DBSession,
     period_data: football_stats_schemas.FootballStatisticsPeriodCreateRequest,
-    current_user: CurrentUser,
+    current_admin: CurrentAdmin,
 ) -> football_stats_schemas.FootballStatisticsPeriodResponse:
     try:
         period = (
@@ -59,6 +68,84 @@ async def create_period(
     )
 
 
+@router.get(
+    "/periods/{period_id}",
+    response_model=football_stats_schemas.FootballStatisticsPeriodResponse,
+)
+async def get_period(
+    db: DBSession,
+    period_id: Annotated[int, Path(gt=0)],
+    current_admin: CurrentAdmin,
+) -> football_stats_schemas.FootballStatisticsPeriodResponse:
+    try:
+        period = await football_stats_repo.get_football_statistics_period(
+            db,
+            period_id=period_id,
+        )
+    except football_stats_repo.InvalidFootballStatisticsPeriodError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except football_stats_repo.FootballStatisticsRepositoryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не удалось получить период футбольной статистики",
+        ) from error
+
+    return football_stats_schemas.FootballStatisticsPeriodResponse.model_validate(
+        period
+    )
+
+
+@router.get(
+    "/periods/{period_id}/progress",
+    response_model=football_stats_schemas.FootballStatisticsPeriodProgressResponse,
+)
+async def get_period_progress(
+    db: DBSession,
+    period_id: Annotated[int, Path(gt=0)],
+    current_admin: CurrentAdmin,
+) -> football_stats_schemas.FootballStatisticsPeriodProgressResponse:
+    try:
+        period = await football_stats_repo.get_football_statistics_period(
+            db,
+            period_id=period_id,
+        )
+        leagues = (
+            await football_stats_repo.get_football_statistics_period_progress(
+                db,
+                period_id=period.id,
+            )
+        )
+    except football_stats_repo.InvalidFootballStatisticsPeriodError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except football_stats_repo.FootballStatisticsRepositoryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не удалось получить прогресс периода футбольной статистики",
+        ) from error
+
+    return football_stats_schemas.FootballStatisticsPeriodProgressResponse(
+        period_id=period.id,
+        total=sum(league.total for league in leagues),
+        pending=sum(league.pending for league in leagues),
+        completed=sum(league.completed for league in leagues),
+        leagues=[
+            football_stats_schemas.FootballStatisticsLeagueProgressResponse(
+                league_id=league.league_id,
+                total=league.total,
+                pending=league.pending,
+                completed=league.completed,
+            )
+            for league in leagues
+        ],
+    )
+
+
 @router.post(
     "/periods/{period_id}/fixtures",
     response_model=football_stats_schemas.CreateFixturesResponse,
@@ -67,7 +154,7 @@ async def create_fixtures(
     db: DBSession,
     period_id: Annotated[int, Path(gt=0)],
     fixture_request: football_stats_schemas.CreateFixturesRequest,
-    current_user: CurrentUser,
+    current_admin: CurrentAdmin,
 ) -> football_stats_schemas.CreateFixturesResponse:
     try:
         period = (
@@ -138,7 +225,7 @@ async def create_fixture_statistics(
     db: DBSession,
     period_id: Annotated[int, Path(gt=0)],
     statistics_request: football_stats_schemas.CreateFixtureStatisticsRequest,
-    current_user: CurrentUser,
+    current_admin: CurrentAdmin,
 ) -> football_stats_schemas.CreateFixtureStatisticsResponse:
     try:
         period = (
@@ -257,7 +344,7 @@ async def create_fixture_statistics(
 async def activate_period(
     db: DBSession,
     period_id: Annotated[int, Path(gt=0)],
-    current_user: CurrentUser,
+    current_admin: CurrentAdmin,
 ) -> football_stats_schemas.FootballStatisticsPeriodResponse:
     try:
         period = await football_stats_repo.activate_football_statistics_period(
@@ -278,3 +365,58 @@ async def activate_period(
     return football_stats_schemas.FootballStatisticsPeriodResponse.model_validate(
         period
     )
+
+
+@router.get(
+    "/footballers_statistics",
+    response_model=list[
+        football_stats_schemas.UserFootballerStatisticsResponse
+    ],
+)
+async def get_footballers_statistics(
+    db: DBSession,
+    current_user: CurrentUser,
+) -> list[football_stats_schemas.UserFootballerStatisticsResponse]:
+    try:
+        user_footballers = await team_service.get_user_footballers(
+            db,
+            user_id=current_user.id,
+        )
+        footballer_ids = [
+            user_footballer.footballer_id
+            for user_footballer in user_footballers
+        ]
+        footballers_statistics = (
+            await football_stats_repo.get_footballers_statistics(
+                db,
+                footballer_ids=footballer_ids,
+            )
+        )
+    except team_repo.TeamOwnerNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except team_repo.TeamRepositoryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не удалось получить футболистов пользователя",
+        ) from error
+    except football_stats_repo.FootballStatisticsRepositoryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не удалось получить статистику футболистов",
+        ) from error
+
+    return [
+        football_stats_schemas.UserFootballerStatisticsResponse(
+            **catalog_schemas.Footballer.model_validate(
+                user_footballer.footballer
+            ).model_dump(),
+            character_type_id=user_footballer.character_type_id,
+            statistics=footballers_statistics.get(
+                user_footballer.footballer_id
+            ),
+        )
+        for user_footballer in user_footballers
+    ]

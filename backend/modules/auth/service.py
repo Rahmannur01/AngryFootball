@@ -16,7 +16,7 @@ from backend.core.config import settings
 from backend.core.logging import logger
 from backend.database import DBSession
 from backend.modules.auth import mailer, repository, schemas
-from backend.modules.auth.models import EmailVerificationChallenge
+from backend.modules.auth.models import EmailVerificationChallenge, UserStatus, UserRole
 from backend.modules.auth.validators import (
     normalize_username,
     validate_password,
@@ -485,7 +485,8 @@ async def get_current_user(
         id=current_user.id,
         username=current_user.username,
         email=current_user.email,
-        disabled=current_user.disabled,
+        status=current_user.status,
+        role=current_user.role,
         avatar_url=current_user.avatar_url,
         created_date=current_user.created_date,
     )
@@ -497,9 +498,25 @@ async def get_current_active_user(
         Depends(get_current_user),
     ],
 ) -> schemas.User:
-    if current_user.disabled:
+    if current_user.status != UserStatus.ACTIVE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Inactive user",
         )
+    return current_user
+
+
+
+async def get_current_admin_user(
+    current_user: Annotated[
+        schemas.User,
+        Depends(get_current_active_user),
+    ],
+) -> schemas.User:
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+
     return current_user

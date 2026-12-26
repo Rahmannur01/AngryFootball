@@ -1,10 +1,23 @@
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Optional
 
-from sqlalchemy import String
+from sqlalchemy import Enum as SQLAlchemyEnum, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
+
+
+class UserStatus(StrEnum):
+    """Whether a user account is allowed to use the application."""
+
+    ACTIVE = "active"
+    BLOCKED = "blocked"
+
+
+class UserRole(StrEnum):
+    USER = "user"
+    ADMIN = "admin"
 
 
 class UserDB(Base):
@@ -17,7 +30,30 @@ class UserDB(Base):
     )
     email: Mapped[Optional[str]] = mapped_column(unique=True, nullable=True)
     hashed_password: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    disabled: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[UserStatus] = mapped_column(
+        SQLAlchemyEnum(
+            UserStatus,
+            name="user_status",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=lambda enum_class: [
+                status.value for status in enum_class
+            ],
+        ),
+        default=UserStatus.ACTIVE,
+    )
+    role: Mapped[UserRole] = mapped_column(
+        SQLAlchemyEnum(
+            UserRole,
+            name="user_role",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=lambda enum_class: [
+                status.value for status in enum_class
+            ],
+        ),
+        default=UserRole.USER,
+    )
     created_date: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None)
     )

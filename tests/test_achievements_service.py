@@ -16,7 +16,7 @@ from backend.modules.achievements.models import (
     UserAchievement,
     UserAchievementCheckState,
 )
-from backend.modules.auth.models import UserDB
+from backend.modules.auth.models import UserDB, UserRole, UserStatus
 from backend.modules.auth.schemas import User
 from backend.modules.matches.models import (
     Match,
@@ -142,9 +142,12 @@ async def _test_evaluates_only_current_users_unearned_achievements(
     db = AsyncSessionAdapter(sync_session)
 
     try:
-        user = UserDB(username="achievement-user", disabled=False)
-        defender = UserDB(username="achievement-defender", disabled=False)
-        other = UserDB(username="achievement-other", disabled=False)
+        user = UserDB(username="achievement-user", status=UserStatus.ACTIVE)
+        defender = UserDB(
+            username="achievement-defender",
+            status=UserStatus.ACTIVE,
+        )
+        other = UserDB(username="achievement-other", status=UserStatus.ACTIVE)
         sync_session.add_all([user, defender, other])
         sync_session.flush()
 
@@ -329,6 +332,8 @@ async def _test_check_route_returns_catalog_and_new_awards(
     current_user = User(
         id=7,
         username="achievement-route-user",
+        status=UserStatus.ACTIVE,
+        role=UserRole.USER,
         created_date=awarded_at,
     )
 

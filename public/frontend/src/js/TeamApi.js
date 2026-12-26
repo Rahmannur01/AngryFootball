@@ -7,12 +7,12 @@ export class TeamApiError extends Error {
 }
 
 export class TeamApi {
-    constructor({ baseUrl = '/api/team' } = {}) {
+    constructor({ baseUrl = '/api/footballstatistics' } = {}) {
         this.baseUrl = baseUrl;
     }
 
     async getPlayers(accessToken) {
-        const players = await this.request('/players', {
+        const players = await this.request('/footballers_statistics', {
             headers: {
                 Authorization: `Bearer ${accessToken}`
             }
